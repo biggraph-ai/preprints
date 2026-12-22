@@ -1,0 +1,378 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,booktabs,graphicx,enumitem,xcolor}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\theoremstyle{definition}
+\newtheorem{assumption}{Assumption}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\eps}{\varepsilon}
+\setlist{itemsep=2pt,topsep=4pt}
+\title{Your Agent's Memory Test Has an Expiry Date:\\ How Far a Passed Test Covers a Memory That Keeps Growing}
+\author{Nageswar Keetha\\ \small BigGraph AI, New York, USA}
+\date{}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In March, a nurse tells a hospital's AI assistant that a patient is allergic to penicillin. In April the assistant is tested, and it finds the note. By December it has stored many thousands of other notes, any of which could push that one out of sight. Does April's test still count? AI agents keep storing memories after they are tested, and we are not aware of any rule for when such a test expires.
+
+We give one. Suppose every test question finds its evidence, new memories are independent draws from the same source as the tested ones, and each memory is scored on its own. If the evidence must stay in first place, a perfect test with 10{,}000 new memories covers only 171 more, for a 95\% target with 95\% confidence. If the evidence was in first place and only has to stay in the top five, the same test covers 6578 more. These two percentages mean different things. The 95\% confidence is over the memories that happened to be stored for the test. The 95\% target is an \emph{expected} share of the fixed test questions, averaged over the memories still to come. Neither says that 95\% of the questions will pass in the one memory the agent ends up with. The test can be repeated as often as desired while the memory grows, at times chosen from what has been seen so far, with no correction, as long as the questions, the ranks and the scoring don't change. We also show how far any method can predict: from exact scores at all sizes up to $n$, the top-1 score can be predicted up to a size of about $n^2$, and not much beyond if nothing is assumed about the questions.
+
+Memories stored as a graph are different. We construct a graph memory that ranks all the evidence first after any number of insertions up to a given one, and fails completely at the next. So past ranks alone guarantee nothing. A limit on the pull of new memories restores the guarantee, but it is expensive. On public question sets with 10{,}000 stored passages, a 1\% limit reduced the share of new evidence found in the top five from 93\% to 6.5\%. A second rule costs much less. Between tests, new memories are scored through the links as they were at the last test. Old scores then don't move at all, and the guarantee for plain memory applies. With this rule, 90.5\% of the new evidence was found. We also replayed forum posts in arrival order, defining questions and fitting the scorer on a base window separate from the calibration posts. The results stayed above the bound in all six cases. The bounds there were low, however, and new posts didn't always resemble the old ones. The guarantees are for fixed questions and a fixed way of scoring, and depend on new memories being like the tested ones. They cover finding the evidence, not what the agent does with it.
+\end{abstract}
+
+\section{Introduction}
+
+A patient's allergy is recorded in March. In the months that follow, the assistant that recorded it stores ward notes, lab results, shift handovers and messages. When a doctor asks in December whether penicillin is safe for this patient, the assistant searches its memory and reads the few entries that score highest. The note from March hasn't changed. What has changed is the number of other entries competing with it.
+
+Agents based on large language models (LLMs) are increasingly given a long-term memory of this kind. A memory is tested by asking questions whose answers are known to be stored and checking that the right entry is retrieved. The test is done at one size, and the memory is then used at larger sizes. Recent studies measure how retrieval gets worse as a store grows \cite{scale,bm25,price,growth}. This paper asks what a test at one size \emph{guarantees} at a larger one.
+
+\begin{enumerate}
+\item If a memory passes its test today, how much can it grow before the test stops counting?
+\item How far ahead can any method predict?
+\item Does the answer change if the memories are linked in a graph, and if so, what has to be done about it?
+\end{enumerate}
+
+\paragraph{The answers in brief.} The most a perfect test can cover is a fixed amount of growth, which depends strongly on how much room the test leaves (Theorem~\ref{thm:expiry} and Table~\ref{tab:expiry}). Evidence that must stay first has no room, and the test expires after growth of less than 2\%. Evidence that is first and only has to stay in the top five has room for four new rivals, and the test covers growth of about 66\%. From scores at sizes up to $n$, the top-1 score can be predicted up to a size of about $n^2$ (Theorem~\ref{thm:horizon}). For a graph memory, perfect ranks after every insertion so far don't by themselves guarantee even one more insertion (Theorem~\ref{thm:cliff}). Something also has to be known about how the graph grows. We give two rules for growth that are enough (Theorems~\ref{thm:cap} and~\ref{thm:frozen}) and measure what each one costs. We also replay real posts in the order they arrived (Section~\ref{sec:replay}).
+
+\paragraph{What we certify.} We certify retrieval, on a fixed set of questions, by a fixed scorer, when new memories arrive independently from the tested source. What is certified is the expected share of these questions whose evidence is among the $k$ entries the agent reads. We don't certify that a deployed agent will keep finding its evidence as its real memory grows, that it then answers correctly, or that the stored entry is true. The hospital is an example of why the question matters. We haven't tested a hospital's memory.
+
+\section{Related work}
+
+\textbf{Accuracy at a larger size.} If each candidate is scored on its own, the chance that the right one beats $N$ others is an average of $N$th powers. This is known in classification with many classes \cite{zheng}, and there are methods which use it to estimate accuracy with more classes than were tested \cite{slavutsky}. The latter leaves to future work the case where scores depend on the other candidates, which includes graph memories. Related questions have been studied for biometric galleries \cite{gallery} and for web-scale retrieval on a limited budget \cite{webscale}. These papers estimate a score. We ask what is guaranteed, and for how long.
+
+\textbf{Collection size.} The effect of the size of a collection on retrieval was analyzed long before LLMs \cite{hawking,madigan,robertson}. Recent work measures it for current retrieval models \cite{growth}, for different forms of retrieval \cite{bm25}, and for agent memory \cite{scale,price}. We didn't find a guarantee in the parts of these papers that we read.
+
+\textbf{Graph memory.} HippoRAG and its successor \cite{hippo,hippo2} link memories through the names and phrases they share, and rank them with personalized PageRank \cite{pagerank}. How stable PageRank is when links change is an old question \cite{ng}. Closest to our work, Fei et al.\ \cite{selection} give an exact expression for how a graph memory's scores change when links are added, the condition under which this changes what is retrieved, and a limit on influence, in order to defend against an attacker. We use the same kind of bound for a different purpose, which is to let a test at one size count at another. Gupta et al.\ \cite{density} tried 14 statistics of a memory as early warnings of failure, and none was reliable, though their sample was small.
+
+\textbf{Tests with no failures.} What can be inferred when no failure is seen is classical \cite{clopper,miller}. The first row of Table~\ref{tab:expiry} is close to that theory. What we add is the room between the rank seen and the rank required, one store shared by all questions, and repeated tests as that store grows.
+
+Our search was targeted, and we read several of these papers only in part. It's possible there is other relevant work we are unaware of.
+
+\section{The setting}\label{sec:model}
+
+A memory holds a set of entries, which we call memories. Each test question $q$ has one memory that answers it, its \emph{evidence}. The question \emph{passes at $k$} if fewer than $k$ other memories score at least as high as the evidence. We say these memories \emph{outrank} it, so ties count against the evidence.
+
+The store has two parts. The \emph{base store} is fixed before the test. It holds the evidence of every question, and any other entries. The questions and the scorer are fixed along with it, and may have been chosen by looking at it. The \emph{fresh memories} are the ones that arrive afterwards. The test uses the first of them, and the growth we want to cover consists of later ones.
+
+\begin{assumption}[Fresh memories]\label{as:fresh}
+Given the base store, the questions and the scorer, the fresh memories are independent draws from one source, and none of them answers a test question.
+\end{assumption}
+
+In a \emph{plain memory} the score of a memory depends only on that memory and the question. Keyword search with fixed word weights and search by similarity of embeddings are examples. Let $p_q$ be the probability that one fresh memory outranks the evidence for question $q$. It is unknown and differs between questions. Let $a_q$ be the number of entries in the base store, other than the evidence itself, that outrank the evidence. We call them its \emph{fixed rivals}. They are there before any fresh memory arrives, and include the evidence of other questions. With $n$ fresh memories stored, the question passes at $k$ with probability
+\[ F(k-a_q,\,n,\,p_q),\qquad F(k,n,p)=\sum_{i=0}^{k-1}\binom ni p^i(1-p)^{n-i}, \]
+where $F(k,n,p)=0$ if $k\le0$. A question with $k$ or more fixed rivals never passes, even if $p_q=0$. Nothing is assumed about the numbers $a_q$. Throughout, sizes such as $n$ count fresh memories only.
+
+All questions share the same store. One unfortunate memory can spoil many questions at once, so the questions can't be treated as independent trials. None of our proofs do so. Assumption~\ref{as:fresh} is the main restriction, and we return to it in Section~\ref{sec:limits}.
+
+\section{How long a passed test counts}\label{sec:plain}
+
+\subsection{What one score says}
+
+Let $R_k(n)$ be the expected share of questions that pass at $k$ with $n$ fresh memories.
+
+\begin{theorem}[One score]\label{thm:one}
+Let $N\ge n\ge k$ and $0<R_k(n)<1$, and let $p_0$ solve $F(k,n,p_0)=R_k(n)$. Then
+\[ F(k,N,p_0)\ \le\ R_k(N)\ \le\ R_k(n), \]
+whatever the numbers $a_q$ of fixed rivals. The lower end can be attained for every value of $R_k(n)$, with $a_q=0$ for all questions. The upper end can be attained for every value if the questions may have unequal weights. For $k=1$ the lower end is $R_1(n)^{N/n}$.
+\end{theorem}
+\begin{proof}
+First let all $a_q=0$. Write $F(k,N,p)=g_k(F(k,n,p))$. The derivative of $F(k,n,p)$ in $p$ is $-n\binom{n-1}{k-1}p^{k-1}(1-p)^{n-k}$, and similarly for $N$. So $g_k'$ is a constant times $(1-p)^{N-n}$, which decreases in $p$. Since $F(k,n,p)$ also decreases in $p$, $g_k'$ is increasing in its argument and $g_k$ is convex. Averaging over the questions, Jensen's inequality gives the lower end. It is attained if all questions have the same $p$. The upper end holds because more memories can only lower the evidence's rank. It is attained if every $p_q$ is 0 or 1, so that each question either always passes or always fails. With $Q$ equally weighted questions and $N>n$, this allows only the values $R_k(n)=1/Q,2/Q,\dots,(Q-1)/Q$.
+
+With fixed rivals, a question that passes with probability $y$ at $n$ passes with probability $g_{k-a_q}(y)$ at $N$, or never passes if $a_q\ge k$. We show that $g_{k-1}\ge g_k$ for $k\ge2$. The average over the questions is then at least the average of $g_k$, with $g_k(0)=0$, and Jensen's inequality applies as before. Take $0<y<1$ and let $F(k-1,n,p)=F(k,n,p')=y$, so that $p<p'$. Let $T$ be the number of fresh memories up to the $(k-1)$th that outranks the evidence, if each does so with probability $p$, and $T'$ the number up to the $k$th, with probability $p'$. Then $F(k-1,m,p)=\Prob(T>m)$ and $F(k,m,p')=\Prob(T'>m)$. For $m\ge k$ the ratio $\Prob(T'=m)/\Prob(T=m)$ is a constant times $(m-k+1)\bigl(\frac{1-p'}{1-p}\bigr)^m$, which rises and then falls, and for $m=k-1$ it is 0. So $\Prob(T'=m)-\Prob(T=m)$ is negative at first and in the end, and positive at most on one stretch between. Therefore $\Prob(T'>m)-\Prob(T>m)$, which starts and ends at 0, rises, then falls, then rises. It can change sign only once, from positive to negative. It is 0 at $m=n$, so it isn't positive at $N\ge n$, which is the claim.
+\end{proof}
+
+Suppose the expected score is 95\% with 1000 memories. At 10{,}000 memories the expected top-1 score could be anywhere from 59.9\% to 95\%. The top-5 score could be anywhere from almost 0 to 95\%. A top-5 score that looks good can fall faster than a top-1 score, because it may be that every question already has several fresh memories above its evidence. A score alone says little about a larger memory. What helps is knowing how much room each question had left.
+
+\subsection{When a perfect test expires}
+
+\begin{theorem}[Expiry]\label{thm:expiry}
+Fix the base store, the questions, their evidence, the scorer, the ranks $j\le k$, and $\delta$ and $\rho$, all before any fresh memory is looked at. For each size $n\ge j$, let $p^*_n$ solve $F(j,n,p^*_n)=\delta$, and let $M(n)$ be the largest number with
+\[ F(k-j+1,\,M(n),\,p^*_n)\ \ge\ \rho . \]
+Whenever a test with $n$ fresh memories stored finds that the evidence of \emph{every} question passes at $j$, make this promise: given what is stored now, the expected share of the questions that still pass at $k$ after $M(n)$ more fresh memories is at least $\rho$. The probability that a false promise is ever made is at most $\delta$. This holds for one test, and for any number of tests of the same growing store, at sizes chosen using only the memories and results observed so far. For $j=1$, the statement for one test is false if $M(n)$ is replaced by $M(n)+1$.
+\end{theorem}
+\begin{proof}
+A question that passes at $j$ still passes at $k$ if at most $k-j$ new memories outrank its evidence. This has probability $F(k-j+1,M(n),p_q)$, whatever is stored now. Let $B(n)$ be the average of these probabilities over the questions. If $B(n)\ge\rho$, a promise made at size $n$ is true. Suppose $B(n)<\rho$. Then some question has $p_q>p^*_n$, since $F$ decreases in $p$. That one question passes at $j$ with probability $F(j-a_q,n,p_q)\le F(j,n,p_q)<F(j,n,p^*_n)=\delta$. Fixed rivals only make passing less likely. So a perfect result at size $n$ has probability less than $\delta$. The dependence between questions doesn't matter.
+
+For repeated tests, let $n_0$ be the first of \emph{all} sizes $n\ge j$, tested or not, with $B(n)<\rho$. If there is none, no promise is false. $B(n)$ depends only on $n$ and the $p_q$, and not on what was stored or on when the tests were done. So $n_0$ isn't random. A false promise can only be made at a size $n\ge n_0$, and requires a perfect result there. Ranks only get worse as memories are added, so all the questions would also have passed at $j$ at size $n_0$, whether or not a test was done then. That event has probability less than $\delta$, and it doesn't involve the choice of when to test.
+
+For the last claim, take $a_q=0$ for all questions, and let one event, of probability $p$ per fresh memory, spoil all the questions at once. For $j=1$, a perfect result leaves every evidence in first place, so the expected share that passes after $M(n)+1$ more is exactly $F(k,M(n)+1,p)$. At $p=p^*_n$ this is below $\rho$, and by continuity it is still below $\rho$ for some $p<p^*_n$. For that $p$, a perfect result has probability greater than $\delta$.
+\end{proof}
+
+\paragraph{What the two percentages mean.} The \emph{confidence} $1-\delta$ describes the procedure. Over the stores on which the test might have been run, a false promise is made at most a fraction $\delta$ of the time. It is not the probability that the promise is true given that the test was passed. If most memories sent for testing were poor ones, a larger fraction of the passes could be false. The \emph{target} $\rho$ is an average over the memories still to come. The agent will have only one future store, and the questions share it. In the worst case, one new memory knocks out every question at once. With $\rho=95\%$ it may then be that all the questions pass with probability 95\%, and none of them with probability 5\%. What does follow about the one future store, if the promise is true, is that the share of questions which fail is $x$ or more with probability at most $(1-\rho)/x$, by Markov's inequality. For example, the probability that half or more of them fail is at most 10\%.
+
+\paragraph{What may be changed.} The times of the tests, and whether to make the promise, may depend on anything seen so far. They may not depend on memories that arrive later, because the promise is about what to expect given what is known at the test. The questions, their evidence, the ranks $j$ and $k$, the scorer, $\delta$ and $\rho$ may not. If one of them is changed after looking at results, a new test with its own $\delta$ and fresh memories is needed. The same holds for the first test. Memories that were used to choose the questions or to set the scorer belong to the base store, and don't count towards $n$.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}llr@{}}\toprule
+Every evidence is now in the & and must stay in the & Growth covered\\\midrule
+top 1 & top 1 & 171\\
+top 5 & top 5 & 56\\
+top 2 & top 5 & 2881\\
+top 1 & top 5 & 6578\\
+top 3 & top 10 & 6325\\
+top 1 & top 10 & 18{,}114\\\bottomrule
+\end{tabular}
+\caption{How many more memories a perfect test with 10{,}000 fresh memories covers, with $\delta=5\%$ and $\rho=95\%$ (Theorem~\ref{thm:expiry}). The procedure makes a false promise in at most 5\% of test histories. The promise is that an \emph{expected} 95\% of the fixed questions still pass, averaged over future memories. It isn't that 95\% of them will pass in the store the agent actually gets.}\label{tab:expiry}
+\end{table}
+
+The number of questions doesn't appear in the theorem, because in the worst case they all succeed or fail together. The practical advice is to \emph{test for a stricter rank than you need}. A test that only checks the top five, for an agent that reads five entries, covers 56 more memories. Checking on the same run that the evidence is first covers over a hundred times as many. The covered growth is nearly proportional to the size tested (Figure~\ref{fig:main}a). To grow from 1000 to 1{,}000{,}000 memories takes about 14 perfect tests for ``first, stays in the top five'' and about 407 for ``first, stays first''.
+
+\subsection{Tests that aren't perfect}
+
+\begin{theorem}[Imperfect tests]\label{thm:imperfect}
+Fix everything listed in Theorem~\ref{thm:expiry}, and also the size $n\ge j$ and $\eta>0$, before any fresh memory is looked at. Let $A$ be the share of questions that pass at $j$ in one test at that size. Let $p^*$ solve $F(j,n,p^*)=\delta\eta$, and let $M$ be the largest number with $F(k-j+1,M,p^*)\ge\rho$. With confidence $1-\delta$ over the stores tested, the expected share of all questions that pass at $k$ after $M$ more fresh memories, given what is stored now, is at least $(A-\eta)\rho$.
+\end{theorem}
+\begin{proof}
+Call a question risky if $p_q>p^*$. A risky question passes at $j$ with probability at most $F(j,n,p_q)\le\delta\eta$, with or without fixed rivals. So the expected share of questions that are risky and pass is at most $\delta\eta$, and by Markov's inequality this share is $\eta$ or more with probability at most $\delta$. Otherwise more than $A-\eta$ of the questions pass and aren't risky. Each of these still passes at $k$ with probability at least $\rho$.
+\end{proof}
+
+With $\delta=5\%$, $\rho=95\%$ and $\eta=2\%$, a test with 10{,}000 fresh memories covers 2854 more for ``first, stays in the top five''. If 90\% of the evidence was first, at least $(0.90-0.02)\times0.95=83.6\%$ is expected to stay in the top five. This version is for a single planned test.
+
+\section{How far can any method predict?}\label{sec:horizon}
+
+A test gives scores at the size tested, and at smaller sizes by leaving memories out. With enough questions and a clever method, could one predict the score at any size? Take $k=1$ and suppose the expected score $R(i)=R_1(i)$ is known \emph{exactly} for every $i\le n$. This is more than any real test provides. The questions may form a finite set in which each counts equally, as elsewhere in this paper, or more generally be weighted or drawn from a distribution.
+
+\begin{theorem}[Prediction horizon]\label{thm:horizon}
+\emph{(i)} For $N\ge n$, the values $R(1),\dots,R(n)$ determine $R(N)$ to within $4e^{-n^2/N}$. This is at most $\eps$ if $N\le n^2/\ln(4/\eps)$. \emph{(ii)} For every $N\ge20n^2$ there are two plain memories, each with a finite set of equally weighted questions, with the same $R(1),\dots,R(n)$ and with values of $R(N)$ that differ by at least $0.60$.
+\end{theorem}
+\begin{proof}
+Let $x_q=1-p_q$, or $x_q=0$ if the question has a fixed rival. Then $R(i)$ is the average of $x_q^i$ for $i\ge1$. By duality, the largest difference in $R(N)$ between two distributions of $x$ on $[0,1]$ that agree on $R(1),\dots,R(n)$ is $2E$, where $E$ is the largest error of the best approximation of $x^N$ on $[0,1]$ by a polynomial of degree $n$.
+
+(i) Put $x=t^2$. Then $t^{2N}=\E\,T_{|S|}(t)$, where $T_m$ is a Chebyshev polynomial and $S$ is the sum of $2N$ fair $\pm1$ steps. $|S|$ is even, so $T_{|S|}(t)$ is a polynomial of degree $|S|/2$ in $x$. Dropping the terms with $|S|>2n$ leaves degree at most $n$. The error is at most $\Prob(|S|>2n)\le2e^{-n^2/N}$ by Hoeffding's inequality \cite{hoeffding}. This argument is known \cite{cheb}.
+
+(ii) Let a polynomial $r$ of degree $n$ approximate $x^N$ on $[0,1]$ with error $e$. Then $|r|\le1+e$, so by Markov's inequality for polynomials $|r'|\le2n^2(1+e)$. Between $1-u/n^2$ and 1, $r$ rises by at least $1-2e-e^{-Nu/n^2}$. Therefore $1-2e-e^{-20u}\le2u(1+e)$. With $u=0.1$ this gives $2e>0.604$.
+
+This gives two distributions of $x$. It remains to replace them by finite sets of questions with equal weights. By Chebyshev's theorem the error of the best approximation reaches $\pm E$ with alternating signs at some $n+2$ points $x_1<\dots<x_{n+2}$ of $[0,1]$. Give $x_i$ the weight $w_i=c\prod_{m\ne i}(x_i-x_m)^{-1}$. These weights alternate in sign, and $\sum_iw_ix_i^l=0$ for $l=0,\dots,n$. Choose $c$ so that the positive ones add to 1. Then so do the negative ones, up to sign, and the two parts are distributions that agree on $R(1),\dots,R(n)$ and differ by $2E$ at $N$. Both properties of the weights hold for any $n+2$ distinct points, and the difference at $N$ is a continuous function of the points. So the points can be moved slightly to rational ones in $[0,1]$, with the difference still above $0.60$. The weights are then rational too. Let $L$ be a common denominator, and let $x_i$ stand for $L|w_i|$ questions in the first or the second set, according to the sign of $w_i$. Each set has $L$ questions of equal weight. Any values $p_q=1-x_q$ can occur in a plain memory: give each fresh memory a random number $u$, uniform on $[0,1]$, and let it outrank the evidence of $q$ if $u<p_q$.
+\end{proof}
+
+So even perfect knowledge of the scores up to 1000 memories can't settle the score at 20 million, if nothing is assumed about the questions. It isn't a matter of finding a better method. The sets built in the proof can be extremely large. If the number of questions is known to be $n$ or less, the exact values $R(1),\dots,R(n)$ do determine every $x_q$, and so all later scores (by Newton's identities). That is of little use in practice, since real scores are never exact, and real tests reach much less far than part (i) allows. The way to cover more growth is to test again as the memory grows, which by Theorem~\ref{thm:expiry} costs nothing in confidence if the results are perfect.
+
+\section{Graph memories}\label{sec:graph}
+
+In a graph memory, memories are linked to each other, or to the words and names they contain. To answer a question, a walker starts from the question's words and follows links at random. At each step it returns to the start with probability $\alpha$. The score of a memory is the share of time the walker spends there. This is personalized PageRank. It lets a question reach evidence it has no words in common with, by way of other memories.
+
+It also means a new memory can change the scores of old ones. When a new note mentions penicillin, the word's links are shared among more notes, and each gets less.
+
+\subsection{Past ranks alone guarantee nothing}
+
+\begin{theorem}[Cliff]\label{thm:cliff}
+For every $n$ and $k$ there is a graph memory, scored by personalized PageRank, in which the evidence is ranked first after every number of additions to the initial graph up to $n$, and is not in the top $k$ after any larger number.
+\end{theorem}
+\begin{proof}
+The question starts the walker at three kinds of cue, and all memories lead back to the start. Cue $a$ has weight $g(n+1.5)$, and links to the evidence and to every new memory. Cue $c$ has weight $w>0$ and links only to the evidence. Each of $k$ rivals has its own cue, with weight $w+g$, which links only to it. (Weights are scaled to add to 1.) The initial graph holds the evidence and the $k$ rivals. After $M$ additions, cue $a$ is shared by $M+1$ memories. Up to a common factor, the evidence scores $w+g(n+1.5)/(M+1)$, each new memory $g(n+1.5)/(M+1)$, and each rival $w+g$. The evidence always beats the new memories. It beats the rivals if and only if $M+1<n+1.5$, which means $M\le n$. For $M>n$ all $k$ rivals outrank it.
+\end{proof}
+
+So perfect ranks after each of the first $n$ insertions don't, by themselves, guarantee even one more insertion. This is a statement about evidence from ranks. It doesn't say that no test can help. A method that inspects the graph, and knows something about what will be inserted, has information that past ranks don't contain. In this example the new memories are never a threat themselves. They weaken the evidence by taking part of its link, and rivals which were there all along then pass it. The ranks don't show this coming, but the scores do, since the evidence's lead shrinks with each insertion. The two rules below use this. Each combines a test with a restriction on how the graph may grow.
+
+\subsection{First rule: limit the pull of new memories}
+
+The nodes of the graph are memories and other nodes, such as words. The \emph{cap rule} with limit $\beta$ fixes the following until the next test.
+\begin{enumerate}[label=(\alph*)]
+\item \emph{The restart doesn't change.} For each question, the walker returns to the same nodes with the same weights, whatever is inserted. No new node gets any of this weight, and word weights aren't recalculated.
+\item \emph{Existing nodes.} Each gives a total share of at most $\beta$ of its outgoing links to new memories. The rest is divided among the nodes it was linked to before, in exactly the proportions it had before.
+\item \emph{New memories.} Each has a fixed set of links to existing nodes, with fixed proportions, which depend only on that memory and the current graph. It gives a total share of at most $\beta$ to other new memories, and divides the rest in those proportions, whether it is inserted alone or with others.
+\item \emph{No other new nodes.} A word that isn't in the graph is left out until the next test.
+\end{enumerate}
+Condition (a) matters. A new node that takes some of the restart weight can move old scores even if every link respects the cap. Let
+\[ D=\frac{2\beta(1-\alpha)}{\alpha}. \]
+To test, set aside $h$ fresh memories that weren't used to build the graph or to choose any of its settings. Insert each one alone, under the same rule, and \emph{flag} it for a question if its score is within $D$ of the evidence's or higher. The question passes at $j$ if the number of flags, plus the number of memories already in the graph, \emph{not counting the evidence itself}, with scores within $D$ of the evidence's or higher, is less than $j$. The graph plays the part of the base store, and these close memories the part of the fixed rivals.
+
+\begin{theorem}[Cap rule]\label{thm:cap}
+Under the cap rule, with this test, the guarantees of Theorem~\ref{thm:imperfect} and of a single test in Theorem~\ref{thm:expiry} hold for a graph memory, with $h$ in place of $n$.
+\end{theorem}
+\begin{proof}
+Let $P$ and $P'$ be the link matrices of two graphs on the same nodes, with PageRank vectors $\pi$ and $\pi'$ for the same question and, by (a), the same restart weights. Then $\pi'-\pi=(1-\alpha)\,\pi(P'-P)\,(I-(1-\alpha)P')^{-1}$. If no row changes by more than $2\beta$ in total, the scores change by at most $(1-\alpha)\cdot2\beta\cdot\frac1\alpha=D$ in total. So the gap between any two scores changes by at most $D$.
+
+Compare the current graph with the graph after growth. New memories can be added to the current graph with no links to them, which changes no score, and with the outgoing links they have after growth. By (b), the row of an existing node changes from $o$ to $(1-b)o+bv$ with $b\le\beta$, where $o$ is its old row and $v$ is spread over new memories. This is a change of $2b\le2\beta$ in total. So a memory now more than $D$ below the evidence stays below it.
+
+Next compare the graph with one new memory $m$ inserted alone to the graph after growth. The row of an existing node is $(1-b_1)o+b_1e_m$ in the first, where $e_m$ is the row that links only to $m$, and $(1-b)o+bv$ in the second, with the same $o$ and with $b_1,b\le\beta$. The change is at most $|b-b_1|+b_1+b=2\max(b,b_1)\le2\beta$. By (c), the row of $m$ changes from $o_m$ to $(1-b)o_m+bv$, again by at most $2\beta$. So if $m$ wouldn't be flagged alone, it ends up below the evidence.
+
+The number of memories that outrank the evidence after growth is therefore at most the number of close ones now, other than the evidence, plus the number of new ones that would be flagged. Given the current graph, each fresh memory is flagged independently, with a fixed probability for each question. The proofs of Theorems~\ref{thm:expiry} and~\ref{thm:imperfect} apply with flags in place of memories that outrank the evidence.
+\end{proof}
+
+\subsection{Second rule: freeze the links between tests}\label{sec:frozen}
+
+The cap rule limits how far old scores move. The second rule doesn't let them move at all. At a test, take the graph as it is, $G$, and fix everything the scores depend on: the links, $\alpha$, and the restart weights of each question. Until the next test, every memory in $G$ keeps its score from $G$. A new memory is scored by what it \emph{would} receive from the walker in $G$, without taking anything from the memories already there. For a graph of words and memories, let $t_q(w)$ be the PageRank score of the word $w$ in $G$ for question $q$, and $d_w$ the number of memories in $G$ linked to it. The score of a new memory $m$ is
+\begin{equation}\label{eq:frozen}
+s_q(m)=(1-\alpha)\sum_{w\in m}\frac{t_q(w)}{d_w}.
+\end{equation}
+This is the PageRank formula for a memory in $G$, applied to one that isn't. A word that isn't in $G$ gets $t_q(w)=\alpha$ times its weight in the question, and $d_w=1$. We call this the \emph{frozen rule}. At the next test the new memories are merged into the graph with full links, and the new graph is frozen.
+
+\begin{theorem}[Frozen rule]\label{thm:frozen}
+Freeze a graph $G$, built in any way from any memories, with the evidence of every question already in it, so that its score is fixed. Here $G$ is the base store, and $a_q$ counts the memories in $G$, other than the evidence, that outrank the evidence of $q$. Take $h$ fresh memories that weren't used to build, tune or choose $G$ or anything else the scores depend on. Say that $q$ passes at $j$ if $a_q$ plus the number of these that outrank the evidence is less than $j$. Then the guarantees of Theorems~\ref{thm:expiry} and~\ref{thm:imperfect} hold with $h$ in place of $n$. Every memory that arrives after the freeze can be added to $h$, and as in Theorem~\ref{thm:expiry}, perfect results can be acted on while $G$ is frozen, at times chosen using only what has been observed so far, with one $\delta$.
+\end{theorem}
+\begin{proof}
+Given $G$, the score of a new memory depends only on that memory and the question, and the evidence's score is fixed. So each fresh memory outranks the evidence independently, with a fixed probability $p_q$ given $G$. The memories in $G$ contribute the constant $a_q$. A question passes at $j$ if fewer than $j-a_q$ fresh memories outrank it, which has probability at most $F(j,h,p_q)$. If it passes, it still passes at $k$ if at most $k-j$ further memories outrank its evidence. These are the only two facts used in the proofs of Theorems~\ref{thm:expiry} and~\ref{thm:imperfect}. The bounds hold for each $G$, and so on average over $G$.
+\end{proof}
+
+Both rules inherit the guarantee of Theorem~\ref{thm:expiry}, but not its last claim. That claim is about the worst case over all plain memories. For a particular graph, more growth than $M(h)$ may well be safe.
+
+Two kinds of memory play different roles here. The evidence being protected must already be in $G$, with a fixed score. The memories used to test growth must come from outside $G$. Nothing is assumed about the other memories in $G$, or about how the graph was built from them.
+
+The price is paid at the merge. A merged graph is a new graph, Theorem~\ref{thm:cliff} applies to it, and it needs its own test with its own $\delta$. For $B$ merges with a total error of at most $\delta$, use $\delta/B$ for each. The merge can be prepared without interrupting use. Decide on the candidate graph, and on testing it, without looking at the $h$ memories that will test it. The surest way is to fix the candidate first and use the next $h$ memories to arrive. Switch to it only if it passes. The $h$ memories aren't lost, since they are scored by \eqref{eq:frozen} until the next merge.
+
+The latest $h$ memories aren't fresh merely because they were left out when the graph was built. They must also have played no part in choosing its settings, in choosing it over other candidates, or in the decision to test it. A new error allowance doesn't repair a used holdout. If the $h$ memories helped to tune the new graph, or to choose between versions of it, they are no longer fresh for the version chosen, and the theorem doesn't apply. If a version fails and is changed because of that, the next version needs $h$ other memories, which arrived later. The exception is a list of versions written down before the holdout is looked at. These can share it, if $\delta$ is divided among them.
+
+\section{What the two rules cost}\label{sec:cost}
+
+\paragraph{Data.} We combined the passages of three public sets of multi-step questions, MuSiQue \cite{musique}, 2WikiMultiHopQA \cite{twowiki} and HotpotQA \cite{hotpot}, in the versions distributed with HippoRAG \cite{hippo}. After removing duplicates there are 27{,}411 passages. We linked them in two simple ways, without an LLM: through every word they contain except very common ones (\emph{word links}), and through capitalized names and years only (\emph{name links}). A question's restart weights are on its own words or names, with rarer ones weighted more, and $\alpha=0.5$. For Table~\ref{tab:lead} rarity was measured on the whole collection. For the rest it was measured on the 10{,}000 stored passages only, and then fixed. Evidence means the highest-scoring of the passages marked as supporting the answer. About a third of the questions share no name with any passage. These count as failures with name links.
+
+\paragraph{How far ahead is the evidence?} The cap rule needs the evidence to lead by more than $D$. With $\alpha=0.5$ and $\beta=1\%$, $D$ is 2\% of the total score. We took 500 questions and looked at those whose evidence was in first place (Table~\ref{tab:lead}). As the store grows, fewer of them lead by enough. At 20{,}000 passages with word links, less than half do. Ordinary growth moved the scores far less than the theorem allows for. With 10\% growth the median question's largest score change was below 0.1\% of the total, and at least 95\% of the evidence in first place stayed there. The theorem has to cover the worst case, and these graphs are far from it.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Passages stored & 2000 & 5000 & 10{,}000 & 20{,}000\\\midrule
+Word links, $\beta=1\%$ & 74\% & 62\% & 54\% & 48\%\\
+Word links, $\beta=0.1\%$ & 94\% & 85\% & 72\% & 61\%\\
+Name links, $\beta=1\%$ & 93\% & 89\% & 86\% & 78\%\\
+Name links, $\beta=0.1\%$ & 96\% & 96\% & 94\% & 90\%\\\bottomrule
+\end{tabular}
+\caption{Of the questions whose evidence is in first place, the share where it leads every other passage by more than the margin $D$ that the cap rule requires.}\label{tab:lead}
+\end{table}
+
+\paragraph{Are new memories still found?} A cap that protects old memories can hide new ones. We took 400 other questions and held back the evidence of half of them. We stored 10{,}000 passages, then added 1000 more including the evidence held back (Table~\ref{tab:late} and Figure~\ref{fig:main}b). The caps follow Theorem~\ref{thm:cap} exactly, including the condition that words not yet in the graph are left out. Under the 1\% cap with word links, the share of new evidence found in the top five fell from 93\% to 6.5\%. With frozen links it was 90.5\%. With name links it fell from 53\% to 11\% with the cap, and to 48.5\% with frozen links. Evidence stored before the growth was found about equally often under every rule. With 2800 passages added instead of 1000, the results were similar, except that the 10\% cap with word links did worse (28.5\%).
+
+A looser version of the cap lets new words into the graph with all their links. The 1\% cap then found 41\% of the new evidence with word links. But this version doesn't satisfy the theorem, so it has no guarantee. These are measurements on one collection. Nothing here shows that a tighter cap must always find less.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+ & \multicolumn{2}{c}{Word links} & \multicolumn{2}{c}{Name links}\\
+Rule while growing & old evidence & new evidence & old evidence & new evidence\\\midrule
+None (all links updated) & 89.5\% & 93.0\% & 48.0\% & 53.0\%\\
+Frozen links & 90.5\% & 90.5\% & 48.0\% & 48.5\%\\
+10\% cap & 89.5\% & 47.5\% & 48.0\% & 18.5\%\\
+1\% cap & 90.5\% & 6.5\% & 48.0\% & 11.0\%\\\bottomrule
+\end{tabular}
+\caption{Share of evidence found in the top five after 10{,}000 stored passages grow by 1000. Each entry is a share of 200 questions, for one store. The numbers describe this benchmark only. The first row has no guarantee.}\label{tab:late}
+\end{table}
+
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{figure1.png}
+\caption{(a) Growth covered by a perfect test, against the number of memories tested, for $\delta=5\%$ and $\rho=95\%$. ``1st $\to$ top 5'' means that all the evidence is now in first place and has to stay in the top five. (b) New evidence found in the top five after 10{,}000 passages grow by 1000, from Table~\ref{tab:late}.}\label{fig:main}
+\end{figure}
+
+\paragraph{Shuffled orders.} We froze 10{,}000 passages, used 4000 others as the fresh memories $h$, and applied Theorem~\ref{thm:imperfect} with $\eta=2\%$ for ``first, stays in the top five''. This covers 1142 more. We did this for 200 random orders of the passages outside the graph. None of the 200 realized shares fell below the reported bound. With word links, 72.6\% of the evidence was first on average, the bound was 67.0\%, and 90.1\% was in the top five after the growth. With name links the numbers were 50.3\%, 45.8\% and 73.0\%, for the 129 questions with a link to stored evidence. This is a check, not a validation. The theorem is about an expected share over future growth, and each order gives one realized share, drawn without replacement from a fixed collection. The orders were random, so this says nothing about whether memories in a live stream are independent draws from one source.
+
+\section{A replay in time order}\label{sec:replay}
+
+Shuffling makes new memories resemble old ones. Real arrivals may not. We therefore replayed real posts in the order they arrived.
+
+\paragraph{Data.} The posts are 167{,}765 questions from the AskUbuntu forum, from a 2014 copy \cite{askubuntu}. Post numbers are given out in order of posting, so we used them as the order of arrival. We used keyword search (BM25) as a plain memory, and word links with the frozen rule as a graph memory. We applied Theorem~\ref{thm:imperfect} for ``first, stays in the top five'' with $\delta=5\%$, $\rho=95\%$ and $\eta=2\%$.
+
+\paragraph{Main design: a base window apart from the test posts.} The first $B$ posts are the base store. A test question is the title of a base post that users had marked as a duplicate of another base post, earlier or later. Its evidence is the best-scoring marked duplicate in the base store. The posts used as questions were taken out of the memory, and other marked duplicates weren't counted as rivals. The word weights and all other parts of the scorer, including the whole graph, come from the base store only. The next $h$ posts are the test window, which was used for nothing else. The growth consists of the posts after that. So the posts used for the test weren't used to fit the scorer or to select the evidence. This is a split by order of arrival, not a fully prospective test. Some duplicate labels may have been added after the base window, and we chose this design after an earlier analysis of the same posts. Nor does the split supply Assumption~\ref{as:fresh}, that later posts are independent draws from the source of those tested.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrrrrrrr@{}}\toprule
+ & Base & Test & & Growth from & First & & In top five\\
+Memory & store & window & Questions & the formula & at test & Bound & after growth\\\midrule
+Keyword & 10{,}000 & 10{,}000 & 58 & 2854 & 6.9\% & 4.7\% & 31.0\%\\
+Keyword & 20{,}000 & 20{,}000 & 132 & 5706 & 12.1\% & 9.6\% & 23.5\%\\
+Keyword (main) & 40{,}000 & 40{,}000 & 687 & 11{,}410 & 9.6\% & 7.2\% & 21.0\%\\
+Keyword & 80{,}000 & 60{,}000 & 842 & 17{,}114 & 8.8\% & 6.5\% & 16.7\%\\
+Frozen graph & 20{,}000 & 20{,}000 & 279 & 5706 & 4.7\% & 2.5\% & 16.1\%\\
+Frozen graph (main) & 40{,}000 & 40{,}000 & 424 & 11{,}410 & 4.0\% & 1.9\% & 9.4\%\\\bottomrule
+\end{tabular}
+\caption{Replay of AskUbuntu posts in order of arrival, with the questions and the scorer defined on a base window separate from the test posts. The growth would be covered by Theorem~\ref{thm:imperfect} if the questions and labels had been fixed before the test window and Assumption~\ref{as:fresh} held. The bound is on the expected share in the top five after that growth, and the last column is the share in the one real future.}\label{tab:replay}
+\end{table}
+
+\paragraph{Results.} The realized share was above the bound in all six cases (Table~\ref{tab:replay}). In all six, every question whose evidence was first at the test still had it in the top five after that growth. In the main keyword case this was 66 questions. Fixed rivals matter a great deal here. In that case only 13.8\% of the questions had none in the base store, so no more than that could have passed at first place, whatever arrived later. The scores also declined with time. In the main keyword case the share in the top five was 22.1\% at the test, 21.0\% after the growth given by the formula, and 17.8\% after all 87{,}765 later posts.
+
+\paragraph{Earlier design: the same posts used twice.} We first ran a simpler replay, in which the questions, the evidence and the word weights were chosen from the same posts that then served as the test (Table~\ref{tab:replayone}). For the graph, 80\% of these posts were frozen and the rest were the test, but the questions still depended on all of them. Fixing these choices before the growth keeps the future out of the scorer. It doesn't make them independent of the posts used as the test. So Theorem~\ref{thm:imperfect} doesn't apply, and the table shows only what its formula gives.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}\toprule
+ & & & Growth from & First & Value from & In top five\\
+Memory & Cutoff & Questions & the formula & at cutoff & the formula & after growth\\\midrule
+Keyword & 10{,}000 & 58 & 2736 & 15.5\% & 12.8\% & 36.2\%\\
+Keyword & 20{,}000 & 132 & 5429 & 15.2\% & 12.5\% & 32.6\%\\
+Keyword & 40{,}000 & 687 & 11{,}125 & 13.8\% & 11.2\% & 25.0\%\\
+Keyword & 80{,}000 & 842 & 22{,}533 & 9.9\% & 7.5\% & 19.0\%\\
+Frozen graph & 10{,}000 & 64 & 562 & 4.7\% & 2.5\% & 28.1\%\\
+Frozen graph & 40{,}000 & 398 & 2265 & 4.5\% & 2.4\% & 16.6\%\\\bottomrule
+\end{tabular}
+\caption{The earlier replay, in which the posts before the cutoff served both to choose the questions and the scorer and as the test. These growth numbers aren't covered by a theorem.}\label{tab:replayone}
+\end{table}
+
+\paragraph{Did new posts resemble the tested ones?} We compared how often a post from the growth period outranked the evidence with how often a post from the test window did, for questions with fewer than 20 fixed rivals. For comparison we put the same posts in 1000 random orders. In the main design the ratio was between 0.82 and 1.34. In five of the six cases it was inside the range that holds 95\% of the random orders. In the keyword case with 80{,}000 posts in the base store it was 0.82, below that range (0.88 to 1.14), so new posts outranked the evidence less often than tested ones. In the earlier design the ratio is harder to read, because the questions were selected for ranking well against the same posts it is compared with. When the random orders repeat this selection, their median for keyword search is 1.02 to 1.06 rather than 1. (The word weights and the evidence weren't recalculated for each order.) Against that comparison, three of the four keyword cases still fall outside the range. The ratio was too high with cutoffs of 20{,}000 (1.53, range 0.81 to 1.32) and 40{,}000 (1.21, range 0.93 to 1.20), and slightly too low with 80{,}000 (0.93, range 0.95 to 1.17). Selection alone doesn't explain these. So the assumption of one source wasn't exactly true in this forum, in either direction. The room in the theorem absorbed this here, but nothing guarantees that it will.
+
+\paragraph{What this doesn't show.} This is one forum, and each case gives one future, so six results above the bound don't establish the confidence level. The cases share posts and aren't independent. The task is hard for these simple scorers. Few questions had their evidence in first place, so the bounds are low and were easy to stay above. We wrote down the rules of each design before seeing its results, but we planned the main design after seeing those of the earlier one, on the same posts. The duplicates were marked by 2014, in some cases probably after the test, and posts that were deleted by then are missing. The replay is of forum posts, not of an agent's own memory.
+
+\section{What the guarantees don't cover}\label{sec:limits}
+
+\paragraph{New memories unlike the tested ones.} This is the most important limit. If a hospital opens a children's ward, the new notes come from a different source, and April's test says nothing about them. Small differences can be allowed for. Suppose that future memories are still independent of each other and of the past, and that the distribution of each is within $\tau$ of the tested source in total variation. Then each outranks the evidence of $q$ with probability at most $p_q+\tau$. For a single test it is enough to use $p^*+\tau$ in place of $p^*$ when finding $M$. This allows the source to drift. It doesn't allow arbitrary dependence. If memories arrive in related groups, a limit on how far each one's distribution moves says nothing about how rivals cluster, and the extension doesn't apply. The allowance is small, however. With 10{,}000 memories tested, ``first, stays in the top five'' covers 6578 more if $\tau=0$, 4932 if $\tau=0.01\%$, and 1517 if $\tau=0.1\%$. A real change of source needs a new test.
+
+\paragraph{Updated facts.} A corrected version of a note is not a fresh memory. It is about the same thing as the evidence and is likely to outrank it, which may be what one wants. Our model leaves out updates, duplicates, and deletions.
+
+\paragraph{Attackers.} Someone who writes memories in order to hide the evidence isn't an independent source. Fei et al.\ \cite{selection} address this case.
+
+\paragraph{Other questions.} The promise is for the questions in the test. If they are a random sample of the questions that will be asked, an ordinary sampling error has to be added. Questions about memories stored after the test aren't covered until they are added to a new test.
+
+\paragraph{Bridges.} With frozen links, a new memory can't help the walker reach another one until the next merge. A question that needs two new memories, one of which leads to the other, may fail until then. Our measurement counted a question as answered if any one of its supporting passages was found, so it doesn't show this cost.
+
+\paragraph{Cliffs in practice.} Theorem~\ref{thm:cliff} uses a graph built for the purpose. In the real text we used, we saw nothing like it. In an earlier check on the chat messages of LoCoMo \cite{locomo}, a simple graph memory stayed within about 2 points of what the plain-memory formula predicts. The guarantee is insurance against a rare and sudden failure, not a cure for a common one.
+
+\section{Getting started}
+
+\begin{enumerate}
+\item \textbf{Fix the test questions and the scorer first}, with the entry that answers each question. Count only the memories that arrive after that as tested.
+\item \textbf{Record the rank of the evidence}, not only whether it was retrieved. Test for a stricter rank than the agent needs.
+\item \textbf{Write down when the test expires}, using Theorem~\ref{thm:expiry} or~\ref{thm:imperfect}, and count new memories against it.
+\item \textbf{Retest before then}, at times that depend only on what has been seen so far. Repeated tests need no correction as long as they are perfect and the questions, ranks and scorer stay the same. An imperfect test needs its own error allowance each time.
+\item \textbf{For a graph memory, freeze the links between tests.} Score new memories by \eqref{eq:frozen}. Before each merge, test the merged graph with memories that weren't used to build, tune or choose it, or to decide to test it.
+\item \textbf{Watch for a change of source.} A new ward, a new team or a new kind of document calls for a new test, whatever the count says.
+\end{enumerate}
+
+\section{Checks}\label{sec:checks}
+
+No LLM was used in these checks.
+
+\paragraph{Plain memory.} Theorem~\ref{thm:one} held in 300 random mixtures of questions, calculated to 60 digits, and in 300 more in which questions had different numbers of fixed rivals. For Theorem~\ref{thm:expiry} we simulated the worst case, in which one event spoils all the questions, with 40 tests of one growing store and 20{,}000 runs for each setting. A false promise was made in at most 4.9\% of runs, within the 5\% allowed. For Theorem~\ref{thm:imperfect}, no promise was broken in 4000 random cases with shared causes. In 400 random settings with fixed rivals and one shared store, with 2000 stores each, the highest rate of false promises was 1.7\% for Theorem~\ref{thm:expiry}, and there was none for Theorem~\ref{thm:imperfect}. It was also tried on 1122 questions from LoCoMo with keyword search, 2000 messages tested, and 572 added. The realized share was above the reported bound in 200 random orders, in 200 orders which kept whole conversations together, and when each of the 10 conversations was added last. Word weights were taken from the whole collection. For Theorem~\ref{thm:horizon}, linear programming with $n=10$, 20 and 40 gave a gap of 0.82 at $N=20n^2$, where the proof gives 0.60. For $n=3$, 5 and 10 we also built the two finite sets of questions in exact fractions. They agree exactly at every size up to $n$ and differ by 0.82 at $20n^2$, but need about $10^{21}$, $10^{60}$ and $10^{210}$ questions.
+
+\paragraph{Graph memory.} The construction in Theorem~\ref{thm:cliff} with $n=60$ passes at 60 and fails at 61. For Theorem~\ref{thm:cap}, the change in scores was at most 0.83 of the bound in 3000 random graphs, and the bound on the number of memories outranking the evidence held in 1500. For Theorem~\ref{thm:frozen}, we froze 298 small random graphs and scored new memories one at a time by \eqref{eq:frozen}, with a perfect result acted on at any of six sizes. In 106 of these graphs some promise would have been false. The highest rate of false promises for any graph was 0.9\%, where 5\% was allowed.
+
+\section{Conclusion}
+
+The nurse's note is still there in December. Whether the assistant finds it depends on what has been stored since, and a test in April covers only so much of that. How much can be calculated. It is far more if the test shows the note was in first place than if it shows the note was somewhere in the top five. If memories are linked in a graph, good ranks in the past aren't enough, and something must be known about how the graph grows. Freezing the links between tests is one way to know it, and it cost little in our measurements. All of this is for fixed questions and a fixed scorer, with new memories like the tested ones, and what is guaranteed is an average over what may be stored next. The next step is to replay an agent's own memories over months of real use.
+
+\section*{Code and data}
+\sloppy
+\texttt{theorem\_checks.py}, \texttt{base\_store\_checks.py} and \texttt{frozen\_checks.py} check the theorems, \texttt{memory\_growth\_check.py} is the earlier check on LoCoMo, \texttt{graph\_lead.py} and \texttt{graph\_rules.py} produce Section~\ref{sec:cost}, \texttt{replay.py} produces Section~\ref{sec:replay} from the rules in \texttt{protocol.md}, and \texttt{make\_figure.py} draws the figure. The question sets, LoCoMo and the AskUbuntu posts are public. The code and results are at \href{https://github.com/biggraph-ai/preprints/tree/main/memory-test-expiry}{github.com/biggraph-ai/preprints}, in the folder \texttt{memory-test-expiry}.
+
+\fussy
+\section*{Use of AI assistance}
+I used AI to assist with this work, and describe those uses here. From a list of research directions created with AI's help, I chose the general area to pursue, the stability of an agent's memory. During the literature search, the AI system suggested the narrower question of how long a memory test stays valid as the memory grows, and I selected it. Throughout this project, I used an AI system (Claude, from Anthropic) to assist with many tasks, including searching the literature, deriving and proving results, writing and debugging code, running simulations, and writing and editing drafts of this paper. Based on review comments I supplied, the AI system made corrections to some of the statements, proofs and experiments. I personally checked the proofs, experimental code, citations, and final claims.
+
+\begin{thebibliography}{99}\small
+\bibitem{scale} J.~Shao, Y.~Lu, Y.~Zhang and B.~Luo. When stored evidence stops being usable: Scale-conditioned evaluation of agent memory. \href{https://arxiv.org/abs/2605.07313}{arXiv:2605.07313}, 2026.
+\bibitem{bm25} P.~Wang, B.~Xu, S.~Wang, et al. BM25 wins at scale: A scaling study of retrieval-augmented generation paradigms. \href{https://arxiv.org/abs/2607.26497}{arXiv:2607.26497}, 2026.
+\bibitem{price} Y.~Chen and X.~Wang. The price of scale in proactive memory recall. \href{https://arxiv.org/abs/2610.34507}{arXiv:2610.34507}, 2026.
+\bibitem{growth} E.~G. Lionis, S.~MacAvaney and D.~Ganguly. Robustness of IR models to collection growth. \href{https://arxiv.org/abs/2608.23419}{arXiv:2608.23419}, 2026.
+\bibitem{zheng} C.~Zheng, R.~Achanta and Y.~Benjamini. Extrapolating expected accuracies for large multi-class problems. \href{https://arxiv.org/abs/1712.09713}{arXiv:1712.09713}, 2017.
+\bibitem{slavutsky} Y.~Slavutsky and Y.~Benjamini. Predicting classification accuracy when adding new unobserved classes. In \emph{ICLR}, 2021. \href{https://arxiv.org/abs/2010.15011}{arXiv:2010.15011}.
+\bibitem{gallery} L.~Friedman, H.~S. Stern, V.~Prokopenko, et al. Biometric performance as a function of gallery size. \emph{Applied Sciences}, 2022. \href{https://doi.org/10.3390/app122111144}{doi:10.3390/app122111144}.
+\bibitem{webscale} B.~Meivar and S.~Avidan. Web scale on a budget: Tail-aware retrieval evaluation. \href{https://arxiv.org/abs/2610.17986}{arXiv:2610.17986}, 2026.
+\bibitem{hawking} D.~Hawking and S.~Robertson. On collection size and retrieval effectiveness. \emph{Information Retrieval}, 2003. \href{https://doi.org/10.1023/A:1022904715765}{doi:10.1023/A:1022904715765}.
+\bibitem{madigan} D.~Madigan, Y.~Vardi and I.~Weissman. Extreme value theory applied to document retrieval from large collections. \emph{Information Retrieval}, 2006. \href{https://doi.org/10.1007/s10791-006-0882-4}{doi:10.1007/s10791-006-0882-4}.
+\bibitem{robertson} S.~Robertson. On document populations and measures of IR effectiveness. In \emph{ICTIR}, 2007.
+\bibitem{hippo} B.~Jim\'enez Guti\'errez, Y.~Shu, Y.~Gu, M.~Yasunaga and Y.~Su. HippoRAG: Neurobiologically inspired long-term memory for large language models. In \emph{NeurIPS}, 2024. \href{https://arxiv.org/abs/2405.14831}{arXiv:2405.14831}.
+\bibitem{hippo2} B.~Jim\'enez Guti\'errez, Y.~Shu, W.~Qi, S.~Zhou and Y.~Su. From RAG to memory: Non-parametric continual learning for large language models. In \emph{ICML}, 2025. \href{https://arxiv.org/abs/2502.14802}{arXiv:2502.14802}.
+\bibitem{pagerank} L.~Page, S.~Brin, R.~Motwani and T.~Winograd. The PageRank citation ranking: Bringing order to the web. Technical report, Stanford University, 1999.
+\bibitem{ng} A.~Y. Ng, A.~X. Zheng and M.~I. Jordan. Link analysis, eigenvectors and stability. In \emph{IJCAI}, 2001.
+\bibitem{selection} Z.~Fei, H.~Fei, X.~Wang, et al. Selection integrity for LLM graph memory: An accumulability criterion for information-flow-blind retrieval. \href{https://arxiv.org/abs/2606.12290}{arXiv:2606.12290}, 2026.
+\bibitem{density} S.~Gupta, Y.~Choudhary and A.~Upadhyay. Semantic density does not predict agent-memory collapse. \href{https://arxiv.org/abs/2611.33184}{arXiv:2611.33184}, 2026.
+\bibitem{clopper} C.~J. Clopper and E.~S. Pearson. The use of confidence or fiducial limits illustrated in the case of the binomial. \emph{Biometrika}, 1934. \href{https://doi.org/10.1093/biomet/26.4.404}{doi:10.1093/biomet/26.4.404}.
+\bibitem{miller} K.~W. Miller, L.~J. Morell, R.~E. Noonan, et al. Estimating the probability of failure when testing reveals no failures. \emph{IEEE Transactions on Software Engineering}, 1992. \href{https://doi.org/10.1109/32.120314}{doi:10.1109/32.120314}.
+\bibitem{hoeffding} W.~Hoeffding. Probability inequalities for sums of bounded random variables. \emph{Journal of the American Statistical Association}, 1963. \href{https://doi.org/10.1080/01621459.1963.10500830}{doi:10.1080/01621459.1963.10500830}.
+\bibitem{cheb} A.~K. Saibaba. Approximating monomials using Chebyshev polynomials. \href{https://arxiv.org/abs/2101.06818}{arXiv:2101.06818}, 2021.
+\bibitem{musique} H.~Trivedi, N.~Balasubramanian, T.~Khot and A.~Sabharwal. MuSiQue: Multihop questions via single-hop question composition. \href{https://arxiv.org/abs/2108.00573}{arXiv:2108.00573}, 2021.
+\bibitem{twowiki} X.~Ho, A.-K. Duong Nguyen, S.~Sugawara and A.~Aizawa. Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps. \href{https://arxiv.org/abs/2011.01060}{arXiv:2011.01060}, 2020.
+\bibitem{hotpot} Z.~Yang, P.~Qi, S.~Zhang, et al. HotpotQA: A dataset for diverse, explainable multi-hop question answering. \href{https://arxiv.org/abs/1809.09600}{arXiv:1809.09600}, 2018.
+\bibitem{askubuntu} T.~Lei, H.~Joshi, R.~Barzilay, et al. Semi-supervised question retrieval with gated convolutions. In \emph{NAACL}, 2016. \href{https://arxiv.org/abs/1512.05726}{arXiv:1512.05726}.
+\bibitem{locomo} A.~Maharana, D.-H. Lee, S.~Tulyakov, M.~Bansal, F.~Barbieri and Y.~Fang. Evaluating very long-term conversational memory of LLM agents. In \emph{ACL}, 2024. \href{https://doi.org/10.18653/v1/2024.acl-long.747}{doi:10.18653/v1/2024.acl-long.747}.
+\end{thebibliography}
+\end{document}
