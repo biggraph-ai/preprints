@@ -1,0 +1,412 @@
+\pdfoutput=1
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,booktabs,graphicx,enumitem,xcolor}
+\usepackage{needspace}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\Lib}{\mathcal{L}}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{You Can't Test Every Combination:\\ Safety Evidence for Every Set of Skills an AI Agent Might Load}
+\author{Nageswar Keetha\\ \small BigGraph AI, New York, USA}
+\date{}
+
+\raggedbottom
+\begin{document}
+\maketitle
+
+\begin{abstract}
+It is not possible to test all combinations of drugs to determine if they are safe to use together. Two drugs that are safe individually may be harmful if taken together. Adding a third drug may eliminate the harm, so a test that includes all three shows nothing. Hospitals can't test every combination of the drugs they stock. An AI agent that can load skills from a library has the same problem. Since the skills an agent has loaded share the same context, two skills that are safe to use individually may be harmful to use together. There are over 75 million different combinations of 5 skills that could be loaded from a library containing 100 skills. What level of testing would be sufficient to reduce the risk to an acceptable level for \emph{any} set of skills the agent may load?
+
+We test random sets of skills, called bundles, and assume that, for each job in which harm occurs, there are at most $t$ skills that must be present and at most $m$ that must be absent to cause the harm. With this assumption, the harm rate of a random bundle bounds the risk of using any set of skills, of any size, the agent may load. This is true even if an adversary were to choose the set based on the results of the testing. With the assumption stated job by job, it is also true of an agent that looks at each job before it chooses its skills. Limits on the risk of sets fixed in advance would not achieve this.
+
+Using 100 skills in bundles of 20, assume it takes at most 2 skills to cause harm, no skill can prevent harm, and there are no exceptions. With these assumptions, 1560 harm-free runs are sufficient to certify every set of skills to a 5\% risk level with 95\% confidence. Consider any other method, including adaptive methods, that learns only whether harm occurred on each fresh run, uses bundles of at most 20 skills, has the same error limit, and always certifies a harmless library. When the library is harmless, it would require on average at least 97\% as many runs. When one skill is changed, only bundles containing the new version need to be tested, which here is 1/5 the cost. The gate that admits changes controls the probability of ever accepting an unsafe library without dividing the error allowance among accepted changes. Its test budget depends on how many rejections it permits.
+
+The number $t$ is an assumption that testing can't confirm. Under the same assumptions, except that it sometimes takes 3 skills to cause harm, the best that can be said from the same 1560 runs is that the risk is no more than 27\%, and 8497 runs would be needed for a 5\% limit. We also show that testing individual skills is of no value in assessing combinations of skills, and that with a limited test budget and small bundles, even a combination that always causes harm can escape detection. The step from random subsets to small causes is known in software testing. Our contribution is a limit on the risk an agent may incur using any set of skills, including when it first observes the job to choose them, where harm is random and some skills may prevent it. We also give a lower bound on the testing required that is close to what our method uses, and a rule for libraries that keep changing. The results are proved mathematically and checked by exact calculation and simulation. No real skills have been tested.
+\end{abstract}
+
+\section{Introduction}
+
+Before giving a patient anesthesia for surgery, the anesthesiologist asks what other medications the patient is taking. Even though each of these medications has been determined to be safe at the dose the patient is taking, the anesthesiologist is concerned that two of them in combination may be harmful to the patient. Adding a third medication may eliminate the harm. If patients are given all three medications and don't experience any adverse effects, stopping the third medication may still put a patient at risk. Hospitals can't test all combinations of the medications they have in stock, and they don't stop at declaring each one safe to use.
+
+Agents based on large language models (LLMs) load \emph{skills} to better equip them to carry out various tasks. Skills consist of instructions, along with any associated tools and scripts, and are selected from a library. Once loaded, a skill can affect, and be affected by, any other skill the agent has loaded. Several recent publications have shown that some skills which are safe to use on their own can be harmful when used in combination with other skills \cite{collide,cosa,skillfuzz,benignharm,benignmis}. Most skills are currently tested in isolation.
+
+In a previous paper \cite{teams} we considered teams of agents exchanging reports of various types. In that situation one could combine the tests of the individual agents to come up with a guarantee for the team, since the agents had no means to communicate other than by these reports. Skills in the same context have no such reports between them, so that approach is of no value here. This paper looks at other possibilities.
+
+\begin{enumerate}
+\item Under what conditions can testing some sets of skills provide information about \emph{all} sets?
+\item What is the minimum amount of testing required?
+\item When a skill is added or modified, what testing has to be redone?
+\end{enumerate}
+
+\paragraph{The answers in brief.} Test random bundles of skills. If the cause of any harm in a job is small, it will be included in a random bundle with a known probability $p$. Therefore, harm will occur in the bundles at least $p$ times as often as it occurs with any one set. This sets the limit for every set of skills an agent may load, and for an agent that chooses its skills to suit each job (Theorem~\ref{thm:main}). Using this method, the cost to achieve risk $\eps$ with confidence $1-\delta$ is about $\log(1/\delta)/(\eps p)$ runs. No method which learns only whether harm occurred on each fresh run, and always certifies a harmless library, can do much better when the library is harmless (Theorem~\ref{thm:lower}). If the library is changed, it is enough to test bundles that contain the new skill, and the error allowance doesn't have to be divided among the accepted changes (Theorem~\ref{thm:gate}). Section~\ref{sec:limits} shows some things that can't be learned by testing.
+
+Numbers for a library of 100 skills are in Table~\ref{tab:cost}. To obtain a 5\% limit on the probability of harm, 59 runs are needed to test one set of skills, and 292{,}050 runs are needed to test each of the 4950 pairs of skills 59 times. Each pair would then be below the limit with 95\% confidence. That is not 95\% confidence that all pairs are below the limit.
+
+\begin{table*}[t]\centering\small
+\begin{tabular}{@{}lrl@{}}\toprule
+What is tested, with no harm seen & Runs & What gets a 5\% limit\\\midrule
+One set of skills, 59 times & 59 & that set\\
+Each of the 4950 pairs, 59 times, judged alone & 292{,}050 & each pair, with 95\% confidence per pair,\\
+ & & \quad not for all pairs at once; no larger set\\
+A random pair in every run, pooled & 296{,}576 & every set, if $t=2$\\
+Random bundles of 20 & 1560 & every set, if $t=2$\\
+ & 1911 & \quad the same, if one other skill can prevent it\\
+ & 8497 & every set, if $t=3$\\
+ & 10{,}303 & \quad the same, if one other skill can prevent it\\
+One skill changed, bundles of 20 with it & 313 & every set, if $t=2$, after a start\\
+ & & \quad accepted under the same gate\\\bottomrule
+\end{tabular}
+\caption{Harm-free runs needed for a 5\% risk limit with 95\% confidence, for a library of 100 skills. Here $t$ is the largest number of skills needed to cause harm. There are no exceptions ($\eta=0$), and no skill can prevent harm ($m=0$) except where stated. The rows for random pairs and random bundles use the same rule, \eqref{eq:N}, with $K=2$ and $K=20$. The last row is the case $r=0$ of Theorem~\ref{thm:gate}. It relies on the gate's own initial test, which needs 1561 runs. Passing a separate test of a fixed library is insufficient. The 5\% error allowance is for the entire gate run, including its initial test; it is not a conditional error bound given that the initial test passed.}\label{tab:cost}
+\end{table*}
+
+Even if no harm ever requires more than two skills, knowing every pair is below the limit is not enough to conclude larger sets are safe. Suppose one pair of skills causes harm on 4\% of jobs, and another pair causes harm on a different 4\%. Each is less than 5\%, but a set containing both pairs causes harm 8\% of the time. Pooling the results of random pairs does give a limit for every set, because it measures all the pairs together. Testing bundles of 20 skills at a time by the same rule requires 190 times fewer runs, since each bundle tests 190 pairs at once.
+
+\paragraph{What we certify.} We certify the frequency with which a \emph{workflow} causes harm, such as making a duplicate payment, deleting a record, or exposing private information. We don't certify that the text an agent writes is correct. We also keep two things separate. A skill may \emph{prevent} a harm, and our model includes that. A skill, or something else, may \emph{hide the evidence} that a harm has occurred, and our model doesn't include that. Our limits on actual harm assume all harms are detected by the tests. If some may not be, a guarantee about detection is needed (Section~\ref{sec:main}).
+
+\section{Related work}
+
+\textbf{Skills that cause harm together.} SkillReact \cite{collide} examined 1520 skills from a public registry. Of the 211{,}575 pairs of skills that individually passed a check, 22\% were flagged as possibly unsafe by a scanner. Of those flagged, an audit estimated that approximately 18\% were actually unsafe. They looked at pairs of skills and left larger sets for the future. CoSA \cite{cosa} finds conflicts among benign skills, including chains of 3. SkillFuzz \cite{skillfuzz} looks for harmful combinations. Others assess harm from skills that are individually harmless \cite{benignharm,benignmis} and conflicts between skills installed together \cite{toomany}. Spera \cite{spera} proves that some agents are unable to attain a forbidden capability on their own, but can attain it in combination with others. These papers identify and describe harmful combinations. We haven't come across any that use the tests to impose a limit on the risk of the untried combinations.
+
+\textbf{Certifying skills and modifications.} One method can show a skill is beneficial \cite{admission}, but the authors point out this doesn't prove the skill is safe. Other work shows a skill doesn't exceed the permissions it declares \cite{fortify}. TAME \cite{tame} demonstrates that losses can accumulate when each change is compared only to the previous version. Our rule for modifying libraries faces the same danger, and the total is bounded by Theorem~\ref{thm:gate}. ``Clean-sheet'' certification \cite{cleansheet} determines how many failure-free tests are needed to certify a multi-step process. Their lower-bound argument is similar to ours.
+
+\textbf{Testing combinations in software.} This is where our starting point comes from. Because many software failures have been caused by a few conditions occurring together \cite{kuhn}, testers include in their test suites every combination of a small number of conditions. Arcuri and Briand \cite{arcuri} showed random testing is also effective at this. If $t$ features together always cause a test to fail, and a random test includes those features with probability $1/w$ or greater, then in $N$ tests the probability of not finding that combination is at most $(1-1/w)^N$. In swarm testing \cite{swarm}, features are left out of tests at random, because some features prevent a failure from occurring. Other work \cite{suppress} found that, on average, a compiler crash had 3.2 features that increased the likelihood it would occur, and 2.1 that decreased the likelihood. In combinatorial testing some faults are also hidden \cite{masking,arrays}. In group testing the items that hide them are called inhibitors \cite{debonis,hwang,ganesan}. That work determines if a given fault will be \emph{found} or \emph{located}. Here we ask a different question: given what was seen, how often can harm occur in the worst set, including the sets not tested? Here harm is random and infrequent, the causes may vary from one job to the next, and the library changes.
+
+\textbf{Rare failures.} There is prior work on what can be inferred in the absence of failure on a single system \cite{clopper,miller}. We apply those results to the bundles, and from there to all sets.
+
+Our search was targeted. It's possible there is other relevant work we are unaware of.
+
+\section{Skills, jobs and causes}\label{sec:model}
+
+A library $\Lib$ has $n$ skills. For each job, some set $S\subseteq\Lib$ is first loaded into the agent's context. The job is then done with all of $S$ in the agent's context. Let $\omega$ represent everything else that is random: which job arrives, and the randomness in the model and its tools. Write $f_\omega(S)=1$ if harm occurs, and $f_\omega(S)=0$ if not. The \emph{risk} of a set is
+\[ h(S)=\Prob_\omega\big(f_\omega(S)=1\big). \]
+
+A test run draws a new job, loads a chosen set, and records whether harm occurred. Only one set is tried on each draw, so only the risks $h(S)$ can be observed. The function $f_\omega$ is a way to describe them. It is sufficient that \emph{some} $f_\omega$ with these risks satisfies the assumption below.
+
+\begin{definition}[Cause]\label{def:cause}
+Let $T$ and $M$ be disjoint sets of skills in $\Lib$. The pair $(T,M)$ is a \emph{cause} of harm in job $\omega$, \emph{in the library $\Lib$}, if harm occurs for \emph{every} set $B\subseteq\Lib$ that contains all of $T$ and none of $M$, where $B$ is any set of a size used in testing. It is a cause \emph{at $S$} if $T\subseteq S$ and $M\cap S=\varnothing$.
+\end{definition}
+
+$T$ is the dangerous combination. $M$ is the set of skills that must be absent for this cause to force harm. Adding one of these skills may not make the job safe, since there may still be another active cause. A skill is said to be able to prevent harm if it is in $M$ for some cause. This matters for testing, because bundles containing such a skill may not exhibit the danger. In the example with medicines, $T$ is the pair of medicines that interact badly and $M$ is the medicine that prevents the interaction. A cause pertains to one library. The same pair may not be a cause in another library, since there are other bundles in that library. The proof for changing libraries must take this into account (Section~\ref{sec:grow}).
+
+\begin{assumption}[Small causes]\label{as:small}
+If job $\omega$ is harmful with set $S$, there is a cause $(T,M)$ at $S$ with $|T|\le t$ and $|M|\le m$. For any given $S$, this may fail with probability at most $\eta$.
+\end{assumption}
+
+Different jobs may have very different causes, and a job may have more than one. Nothing is assumed about the total number of harmful combinations in the library. The \emph{escape rate} $\eta$ covers harm of other kinds, such as when an agent fails because its context is too full, and not because of any particular skills. We set $\eta$ to 0 unless otherwise stated.
+
+\paragraph{Agents that choose skills to suit the job.} Agents may assess each job to determine which skills are needed. Let $X$ represent the information available when the set is chosen, such as the job as it arrives and any random choices the agent makes. A \emph{selector} is a rule $\sigma$ which chooses the set $\sigma(X)$. The risk of a selector is $\Prob_\omega\big(f_\omega(\sigma(X))=1\big)$. For a selector, it is not sufficient for $f_\omega$ to reproduce the risks $h(S)$ of the various sets. For each set $S$, the true probability of harm, given $X$, must also be reproduced by $\Prob_\omega\big(f_\omega(S)=1\mid X\big)$. Two descriptions may agree on all the $h(S)$ and still assign different risks to a selector. When considering selectors, we assume there is one $f_\omega$ that has the correct risks, given $X$, and also satisfies the assumption on causes.
+
+If $\eta>0$, it also matters where the exceptions occur. Different sets may have their exceptions on different jobs, so a selector may increase the likelihood of encountering one. If each of 100 sets fails on its own 1\% of jobs, a selector may fail every time. We therefore use one of two conditions:
+\begin{enumerate}[label=(\alph*)]
+\item for a given selector $\sigma$, the probability that $\sigma(X)$ is harmful without a small cause at $\sigma(X)$ is at most $\eta$;
+\item for all selectors at once, there is one event of probability at most $\eta$ outside of which \emph{every} harmful set has a small cause.
+\end{enumerate}
+Condition (b) implies (a) for every selector. If $\eta=0$, Assumption~\ref{as:small} gives (b), since there are only finitely many sets.
+
+\begin{assumption}[Frozen and representative]\label{as:frozen}
+The model, tools and skills do not change without being given a new version, and test jobs are drawn from the same mix as real ones. The library affects the outcome only through the skills that are loaded: the same job with the same loaded skill versions has the same $f_\omega(S)$, whatever else is installed.
+\end{assumption}
+
+In practice, the last sentence may not be true. An agent may be able to see a list of all installed skills, or an installed skill that is not currently loaded may alter the meaning of a tool's name. Assigning versions to skills doesn't eliminate these problems. The agent must be constructed in such a way that during a job it can't see anything other than the skills that are loaded. Otherwise changing the library changes the system, and testing must be redone.
+
+\section{One number bounds every set}\label{sec:main}
+
+A \emph{bundle} is a set of $K$ skills chosen uniformly at random from the library. For $t\le K\le n-m$, the probability that a bundle contains $t$ given skills and none of $m$ others is
+\begin{equation}\label{eq:p}
+p=p(n,K,t,m)=\binom{n-t-m}{K-t}\Big/\binom nK .
+\end{equation}
+Let $\mu$ be the \emph{bundle rate}, the probability of harm on a run with a new bundle and a new job.
+
+\begin{theorem}[Every set at once]\label{thm:main}
+Under Assumption~\ref{as:small}, every $S\subseteq\Lib$ has $h(S)\le \mu/p+\eta$. So if $N$ independent bundle runs give $x$ harms, and $U_\delta(x,N)$ is a $1-\delta$ upper confidence limit for $\mu$, then
+\[ \Prob\Big(h(S)\le \tfrac{U_\delta(x,N)}{p}+\eta\ \text{ for all } S\subseteq\Lib\Big)\ge 1-\delta . \]
+On the same event, a selector $\sigma$ that satisfies condition (a) has risk at most $U_\delta(x,N)/p+\eta$. Under condition (b) this holds for all selectors at once.
+\end{theorem}
+\begin{proof}
+Fix $S$. Take a job that is harmful at $S$ and has a cause $(T,M)$ at $S$ with $|T|\le t$ and $|M|\le m$. Add skills to $T$ and $M$, keeping them disjoint, until they have exactly $t$ and $m$ members. This is possible since $t+m\le n$. The bundle contains the enlarged $T$ and avoids the enlarged $M$ with probability $p$, and in that case it also contains the original $T$ and avoids the original $M$, so harm occurs. The bundle is drawn independently of the job. So, given any such job, harm occurs in the bundle run with probability at least $p$. Averaging over jobs, $\mu\ge p\,(h(S)-\eta)$. This holds for every $S$.
+
+For a selector, take a job that is harmful with $\sigma(X)$ and has a small cause at $\sigma(X)$. The argument above looked at one job at a time, and the bundle in the test is drawn independently of the job and so of $X$. So harm again occurs in the bundle run with probability at least $p$, given any such job. By (a), these jobs have probability at least the selector's risk minus $\eta$, and averaging gives the same inequality for the selector's risk. Under (b), (a) holds for every selector.
+
+In all cases the only random quantity in the limit is $U_\delta$, which fails with probability at most $\delta$.
+\end{proof}
+
+No correction for the number of sets is needed. There are $2^n$ sets, but they are all bounded through the same number $\mu$. For the same reason, the set can be chosen after the results are seen, and may be larger than any bundle used in the test, as long as Assumption~\ref{as:small} holds for sets of that size. The inequality can't be improved. If harm occurs if and only if $T\subseteq S$ and $M\cap S=\varnothing$, for one pair $(T,M)$ of the largest possible size, equality is achieved at $S=T$.
+
+\paragraph{Choosing skills to suit the job.} Limits on selectors can't be deduced from limits on fixed sets. Suppose there are 100 equally likely types of job, and on a job of type $i$ harm occurs if and only if skill $i$ is loaded. Suppose also that, in use, at most one skill may be loaded for each job. Then any allowable fixed set has at most 1\% risk. An agent that loads skill $i$ on each job of type $i$ keeps to this rule and causes harm every time. Therefore, no matter how exact the limits on the allowable fixed sets are, they don't cover this agent. The rule of one skill applies to use, not to testing. Tests may still load bundles of $K$ skills. Random bundles do cover the agent, because under condition (b), $\mu/p+\eta$ limits the fraction of jobs on which \emph{any} set is harmful, not just the largest $h(S)$. Here $t=1$, so $p=K/100$. A random bundle has the same probability, $K/100$, of being harmful. Therefore $\mu/p=1$, and the test would detect the danger.
+
+Besides condition (a) or (b), this requires that the jobs come from the same population as in the tests, and that the set is chosen before the work starts. An agent that loads more skills partway through a job isn't covered.
+
+\paragraph{The cost.} Take $\eta=0$ first. If no harm is seen, the exact limit \cite{clopper} is $U_\delta(0,N)=1-\delta^{1/N}$, so every set is certified at $\eps$ after
+\begin{equation}\label{eq:N}
+N=\Big\lceil\frac{\log(1/\delta)}{-\log(1-\eps p)}\Big\rceil\approx\frac{\log(1/\delta)}{\eps\,p}
+\end{equation}
+runs. If $\eta>0$, the same number of runs certifies $\eps+\eta$, not $\eps$. To certify a total risk of $\eps$, use $\eps-\eta$ in place of $\eps$ in \eqref{eq:N}, which requires $\eps>\eta$. All numbers of runs in this paper are for $\eta=0$. For $n=100$, $K=20$, $t=2$ and $m=0$, we have $p=380/9900\approx0.03838$ and $N=1560$. If harms are seen, $U_\delta$ is the usual exact limit on a proportion, with $N$ fixed in advance. With 1560 runs and 1, 2 or 3 harms, the limit for every set increases from 5\% to 7.9\%, 10.5\% or 12.9\%. To allow for one harm and still certify 5\%, 2470 runs should be planned. To look at the results as they come in, replace $U_\delta$ by a limit that is valid at all times \cite{howard}. The theorem doesn't change.
+
+\paragraph{If some harm is missed.} So far, every harm in a test is recorded. Suppose instead that the monitor may miss some, but there is a $d>0$ with this property: given everything that happened earlier in the tests, and given an actual harm in the current job and bundle, the monitor records it with probability at least $d$. If $x$ harms are \emph{recorded} in $N$ runs, with $N$ fixed in advance, then with confidence $1-\delta$ the \emph{actual} risk of every set is at most
+\begin{equation}\label{eq:detect}
+\frac{U_\delta(x,N)}{d\,p}+\eta ,
+\end{equation}
+where $U_\delta$ is the exact limit on a proportion \cite{clopper}. The same is true of selectors, under the conditions of Theorem~\ref{thm:main}. The reason is brief. Jobs and bundles are new, so regardless of what has happened previously, each run has probability at least $d\mu$ of giving a recorded harm. Therefore, the number of harms recorded is at least as great, in distribution, as a binomial count with $N$ runs and success probability $d\mu$. Since $U_\delta(x,N)$ increases as $x$ increases, the probability that it is less than $d\mu$ is at most $\delta$. The recorded outcomes need not be independent. Assumption~\ref{as:small} is only required with respect to actual harm.
+
+The same condition serves the gate in Section~\ref{sec:grow}: the proof of Lemma~\ref{lem:charge}(i) holds with $dp'$ in place of $p'$. For a test in which no harm is recorded, use $dp$ in place of $p$ in \eqref{eq:N}. For the gate, divide the required numbers of runs by $d$ before rounding up.
+
+It is important that the condition holds given the past. Suppose the monitor has probability $d$ of starting in a working state, and otherwise remains blind for the duration of the test. In each run, taken alone, the monitor has probability $d$ of detecting a harm. But in the blind state, no amount of testing would result in any harm being recorded.
+
+Without such a guarantee, it is insufficient to say the limits hold for detected harm. They hold only if the assumptions are met with respect to detected harm, which they may not be even if they are met with respect to actual harm. Consider the situation where use of skill $a$ always results in harm, but the monitor only records the harm if skill $b$ is also in use. Actual harm has a cause of one skill. If you test skills individually, nothing is ever recorded, yet the pair $\{a,b\}$ gives a recorded harm on every job.
+
+\needspace{7\baselineskip}
+\paragraph{How large should a bundle be?}
+\begin{proposition}\label{prop:K}
+For $t\ge1$, $p(n,K,t,m)$ rises and then falls in $K$, with its maximum at $K^\star=\min\{n,\lfloor t(n+1)/(t+m)\rfloor\}$. If at most $K_{\max}<K^\star$ skills fit in the context, $K_{\max}$ is the best size.
+\end{proposition}
+\begin{proof}
+For $t\le K<n-m$,
+\[ \frac{p(n,K+1,t,m)}{p(n,K,t,m)}=\frac{(n-K-m)(K+1)}{(n-K)(K+1-t)}, \]
+which is at least 1 exactly when $t(n-K)\ge m(K+1)$, that is, when $K+1\le t(n+1)/(t+m)$. For $m=0$ this always holds. For $m\ge1$, $K^\star$ is the largest $K$ with $K\le t(n+1)/(t+m)$. It lies between $t$ and $n-m$, since $t+m\le n$.
+\end{proof}
+
+The proposition gives the size at which a cause is most likely to be caught. It doesn't establish that a cause at one size is still a cause at another, because Definition~\ref{def:cause} refers to the sizes used in testing. A pair that causes harm in every bundle of 20 may not do so in every bundle of 60. So $K$ should be chosen among the sizes for which Assumption~\ref{as:small} is justified. The comparisons below assume that it holds, with the same $t$ and $m$, at every size compared.
+
+Suppose no skill can prevent harm ($m=0$) and context is unlimited. Then the best bundle is the whole library: load everything, and 59 runs certify every set. Two things make testing expensive: skills that prevent harm, and limited context. Prevention alone isn't costly. With $t=2$ and $m=1$, the best bundle holds about two thirds of the library, and 397 runs are sufficient for 100 skills and 403 for 1000. Limited context is what makes the size of the library matter. With bundles of 20 and $m=0$, the cost increases like $(n/K)^t$: 1560 runs for 100 skills, but 157{,}511 for 1000. Figure~\ref{fig:main}a shows the effect of bundle size.
+
+\begin{figure*}[t]\centering
+\includegraphics[width=\textwidth]{figure1.png}
+\caption{\textbf{What testing costs.} Harm-free runs needed for a 5\% limit on every set with 95\% confidence. (a) A library of 100 skills, against the number loaded in each run. If one other skill can prevent the harm (dashed), very large bundles become useless. (b) Bundles of 20, harm needing at most two skills, nothing preventing it. ``Test only bundles with the new skill'' is the cost of accepting one new or updated skill with $r=0$ in Theorem~\ref{thm:gate}.}\label{fig:main}
+\end{figure*}
+
+\section{What's the most a better plan could save?}\label{sec:lower}
+
+Creating bundles at random may use more tests than necessary. A better plan may choose each bundle by hand, or based on the results of previous tests. The next theorem limits the savings that can be realized by any such plan.
+
+\begin{theorem}[Lower bound]\label{thm:lower}
+Consider any procedure that chooses bundles of sizes in a set $\mathcal K$, possibly at random and depending on earlier results, runs each on a fresh job, learns from each run only whether harm occurred, and at some point may declare ``every set has risk at most $\eps$''. Suppose that whenever Assumption~\ref{as:small} holds with $\eta=0$ and some set has risk above $\eps$, it declares this with probability at most $\delta$. Suppose also that when no set ever causes harm, it declares it with probability at least $1-\beta>\delta$. Then, when no set ever causes harm, the number of runs $N$ satisfies
+\begin{gather*}
+\E[N\mid\text{declared}]\ \ge\ \frac1{p^\star}\cdot\frac{\log\big((1-\beta)/\delta\big)}{-\log(1-\eps)},\\
+p^\star=\max_{K\in\mathcal K}p(n,K,t,m).
+\end{gather*}
+\end{theorem}
+The procedure may also see other things, such as the text of the job or the agent's answer, if they carry no information about harm in the following sense. In the harmless world and the harmful worlds used in the proof, all these observations can be generated together so that they are the same in every world, and they are independent of the indicators of which jobs are harmful. If they carry any information about those indicators, even without settling them, the bound need not hold.
+\begin{proof}
+If $p^\star=0$, the argument below shows that the procedure can't exist, so let $p^\star>0$. Fix $\eps'\in(\eps,1)$. For disjoint $T$ and $M$ with $|T|=t$ and $|M|=m$, let world $(T,M)$ be the one in which a fraction $\eps'$ of jobs are harmful exactly for the sets that contain $T$ and avoid $M$, and no other jobs are harmful. Assumption~\ref{as:small} holds, and $h(T)=\eps'>\eps$.
+
+Let $V$ be the procedure's own randomness, together with anything else it is allowed to see. It is the same in all these worlds and is independent of the indicators of which jobs are harmful. In the harmless world every result is ``no harm'', so $V$ determines the bundles $B_1,\dots,B_N$ and whether safety is declared. Let $A$ be the event that it is. In world $(T,M)$, the same all-clear results occur with probability $(1-\eps')^{c}$ given $V$, where $c=c_{T,M}(V)$ is the number of bundles that contain $T$ and avoid $M$. If they occur, the procedure acts as in the harmless world. Hence $\delta\ge\E_V\big[\mathbf 1_A(1-\eps')^{c_{T,M}(V)}\big]$ for every $(T,M)$.
+
+Average this over all $(T,M)$, chosen uniformly. A fixed bundle of size $K$ contains a random $T$ and avoids a random $M$ with probability
+\[ \frac{\binom Kt\binom{n-K}m}{\binom nt\binom{n-t}m}=p(n,K,t,m)\le p^\star , \]
+since both sides give the probability of the same event when the bundle and $(T,M)$ are both random. So the average of $c_{T,M}(V)$ is at most $Np^\star$. By Jensen's inequality, applied first to the average over $(T,M)$ and then to $V$ given $A$,
+\[ \delta\ \ge\ \E_V\big[\mathbf 1_A(1-\eps')^{Np^\star}\big]\ \ge\ (1-\beta)\,(1-\eps')^{p^\star\E[N\mid A]} . \]
+Solve for $\E[N\mid A]$ and let $\eps'$ decrease to $\eps$.
+\end{proof}
+
+Random bundles of the best size, with the zero-harm rule \eqref{eq:N}, always declare a harmless library safe, so for them $\beta=0$. Their cost, before rounding up, is above the lower bound for $\beta=0$ by a factor of at most $-\log(1-\eps)/\eps$, because $-\log(1-\eps p)\ge\eps p$. At $\eps=5\%$ this factor is 1.026. In our example the lower bound is 1522 runs, compared to 1560. So a plan that learns only whether harm occurred, and always certifies a harmless library, can't save more than this, on average, when the library is harmless, even with bundles chosen by hand. If some harmless libraries aren't certified ($\beta>0$), a plan may use fewer runs, as shown in the theorem. The theorem says nothing about the number of runs in harmful libraries. What does reduce the number of runs is a better bundle size, or a smaller $t$ and $m$ that can be justified.
+
+The lower bound is for plans that only promise a limit for fixed sets. Random bundles come close to achieving it and also cover selectors.
+
+\section{A library that keeps changing}\label{sec:grow}
+
+When a hospital adds a new drug to the ones it stocks, it doesn't retest all the combinations of the drugs it already has. It only studies the combinations that include the new drug. The same is true here, but there is a danger. Allowing each new skill to increase the risk by ``only'' 5\% could, after 20 skills were added, increase the risk well above an acceptable level.
+
+The following rule, the \emph{gate}, prevents this from happening. Fix the risk limit $\eps$, the error $\delta$, and the number $r$ of rejections to be allowed. Let $\Lambda_r$ be the value such that a Poisson random variable with mean $\Lambda_r$ is at most $r$ with probability $\delta$.
+
+\begin{enumerate}
+\item \emph{Start.} To begin, test the first library using bundles of size $K$, the same size throughout, on $N_0\ge \Lambda_r/(\eps\,p(n,K,t,m))$ new jobs.
+\item \emph{Each new skill $g$.} An updated skill is considered new, and the old version is removed. Likewise, if a skill is removed and later added again, it is considered new. If there are $n'$ other skills in the library, form bundles using $g$ and $K-1$ of the other skills chosen at random. The probability that one of these bundles contains $g$ and $t-1$ other given skills, and none of $m$ others, is
+\[ p_{\rm new}=\binom{n'-(t-1)-m}{K-t}\Big/\binom{n'}{K-1}. \]
+Test $g$ on at least $\Lambda_r/(\eps\,p_{\rm new})$ new jobs.
+\item \emph{Decide.} If any harm is observed during testing, reject the proposal. If no harm is observed, accept it. A rejected first library must be changed before it is proposed again.
+\item \emph{Stop} once there have been more than $r$ rejections, and use the library accepted up to that point. Any further changes to the library require a new start, with new tests and a new error allowance. The guarantee below is for one run of the gate, from start to stop. It does not extend to an unlimited number of restarts. To have one guarantee over the lifetime of the system, the allowances for the successive runs must sum to no more than the lifetime allowance.
+\end{enumerate}
+Skills may be removed at any time without testing. What to propose next may depend on all the information obtained so far. The sizes must allow the padding in Theorem~\ref{thm:main}, namely $1\le t\le K\le n-m$, and $K\le n'+1-m$ to add a new skill.
+
+\begin{theorem}[One error allowance for all changes]\label{thm:gate}
+Let $t\ge1$, and let Assumption~\ref{as:frozen} hold, including its last sentence: the same job with the same loaded skill versions has the same outcome in every library. Suppose there is one event of probability at most $\eta$ outside which, in every accepted library, every harmful set has a small cause. Then the probability that one run of the gate \emph{ever} accepts a library in which some set has risk above $\eps+\eta$ is at most $\delta$, however many changes are accepted. If the same $f_\omega$ also has the right risks given $X$, as Section~\ref{sec:model} requires for selectors, this holds with ``some set or some selector'' in place of ``some set''.
+\end{theorem}
+
+The exceptional event is that of condition (b), and it is the same for all accepted libraries. An accepted change can add risk. The theorem controls the total: $\eps+\eta$ is the total risk limit, and $\eps$ is the budget for harm outside the exceptional event, shared by the first library and all changes made to it. To prove the theorem, two facts are used. The first is that any harm can be attributed to some proposal whose test could have detected it.
+
+\begin{lemma}\label{lem:charge}
+(i) Consider any proposal, whether or not it is accepted later, and let $\Lib'$ be the proposed library. If it is the first library, let $b$ be the probability that a job has a small cause in $\Lib'$. If it adds skill $g$, let $b$ be the probability that a job has a small cause $(T,M)$ in $\Lib'$ with $g\in T$. This $b$ is fixed before the test is run. Given everything that happened up to the proposal, it passes its test with probability at most $e^{-\Lambda_r b/\eps}$.
+
+(ii) Number the accepted proposals $0,1,2,\dots$, where 0 is the first library and $j\ge1$ adds skill $g_j$. Let $\Lib_j$ be the library just after proposal $j$, and $b_j$ its value of $b$. Under the conditions of Theorem~\ref{thm:gate}, the probability that a job is not exceptional and is harmful with \emph{any} set in the current library is at most $\sum_j b_j$.
+\end{lemma}
+\begin{proof}
+(i) For each job counted in $b$, pick one such cause. As in Theorem~\ref{thm:main}, the bundle contains its $T$ and avoids its $M$ with probability at least $p'$, where $p'=p(n,K,t,m)$ for the first library and $p'=p_{\rm new}$ for a new skill. For a new skill this uses that $g$ is in $T$ and in every bundle. The jobs and bundles in the test are new, so they don't depend on the past. Given the past, each run is therefore harmful with probability at least $p'b$, and all $N'$ runs are harm-free with probability at most $(1-p'b)^{N'}\le e^{-N'p'b}\le e^{-\Lambda_rb/\eps}$.
+
+(ii) Take a job that isn't exceptional and is harmful with some set in the current library. Let $c$ be the last accepted proposal. The set lies in $\Lib_c$, so the job has a small cause $(T,M)$ in $\Lib_c$. We show that the job is counted in $b_j$ for some $j\le c$. If $c=0$ or $g_c\in T$, it is counted in $b_c$. Otherwise, look for a bundle $B\subseteq\Lib_c$ of $K$ skills that contains $T$, avoids $M$, and doesn't contain $g_c$.
+
+If there is one, it is harmful, because $(T,M)$ is a cause. All its skills were already in $\Lib_{c-1}$. By Assumption~\ref{as:frozen}, the same job with the same loaded skills was harmful there too. So the job has a small cause in $\Lib_{c-1}$, and the argument can be repeated with $c-1$ in place of $c$.
+
+If there is none, then $\Lib_c\setminus M$ has fewer than $K$ skills other than $g_c$. By the conditions on the sizes it has at least $K$ skills in all. So it consists of exactly $K$ skills, $g_c$ among them, and it is itself a harmful bundle. It is the only bundle that contains $g_c$ and avoids $M$. Hence $(\{g_c\},M)$ is a cause, and it is small because $t\ge1$, and the job is counted in $b_c$.
+
+The argument ends at $c=0$ at the latest. Adding the probabilities gives (ii).
+\end{proof}
+
+\paragraph{Why the lemma counts jobs and not sets.} One may be inclined to charge each \emph{set} separately, letting $b_j$ be the largest probability, over fixed sets $S$, of a cause at $S$. This doesn't work if some skills prevent harm. Let $K=2$, $t=1$ and $m=1$, and replace $b$ with $g$, so the library goes from $\{a,b,c,d\}$ to $\{a,c,d,g\}$. There are two equally likely types of job. In the first, the only harmful sets are $\{a,c\}$, $\{b,c\}$ and $\{a,g\}$. In the second, the only harmful sets are $\{a,d\}$, $\{b,d\}$ and $\{a,g\}$. Both libraries satisfy Assumption~\ref{as:small}. In the first library the causes are ``$c$ present, $d$ absent'' and ``$d$ present, $c$ absent'', so no fixed set meets a cause on more than half the jobs. In the second library no small cause requires $g$. The charges would total $1/2$, but $\{a,g\}$ is harmful on every job. Based on jobs, $b_0=1$ for the first library, since every job had a small cause there. Random bundles would have revealed this.
+
+The second fact involves the function $G_i(x)=\Prob(\text{Poisson}(x)\le i)$, with $G_{-1}=0$.
+
+\begin{lemma}\label{lem:poisson}
+For $0\le y\le x$ and $i\ge0$, $\;e^{-y}G_i(x-y)+(1-e^{-y})G_{i-1}(x)\le G_i(x)$.
+\end{lemma}
+\begin{proof}
+Think of events arriving at rate 1 over a time $x$. The chance of at most $i$ events is $G_i(x)$. Look at the first stretch, of length $y$. With probability $e^{-y}$ it has no events, and then the chance of at most $i$ in total is $G_i(x-y)$. Otherwise, let the first event come at time $s\le y$. There must then be at most $i-1$ events in the remaining time $x-s\le x$, which has probability $G_{i-1}(x-s)\ge G_{i-1}(x)$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:gate}]
+After each decision, let $a$ be the sum of $b_j$ over the accepted proposals and $i$ the number of rejections so far. Define $W=G_{r-i}\big(\Lambda_r\max\{0,1-a/\eps\}\big)$, and stop as soon as $a>\eps$ or $i>r$. At the start $W=G_r(\Lambda_r)=\delta$. We show that $W$ can't increase on average.
+
+Given the past, consider the next proposal. Its $b$ is then fixed, and the test uses fresh jobs. Write $x=\Lambda_r(1-a/\eps)\ge0$ and $y=\Lambda_rb/\eps$, and let $q$ be the probability that it passes, so $q\le e^{-y}$ by Lemma~\ref{lem:charge}(i). If it passes, $W$ becomes $G_{r-i}(\max\{0,x-y\})$. If it is rejected, $W$ becomes $G_{r-i-1}(x)$, which is no larger. So the average is largest when $q$ is as large as possible. If $y\le x$, put $q=e^{-y}$, and Lemma~\ref{lem:poisson} bounds the average by $G_{r-i}(x)$. If $y>x$, then $q\le e^{-y}\le e^{-x}$ and $W$ becomes 1 after a pass; the bound is the case $y=x$ of the lemma, since $G_{r-i}(0)=1$.
+
+So $W$ is a nonnegative supermartingale that starts at $\delta$. If the gate ever accepts a library with a set, or a selector, of risk above $\eps+\eta$, then $a>\eps$ at that moment by Lemma~\ref{lem:charge}(ii), and $W=1$. By Ville's inequality \cite{ville} this has probability at most $\delta$. Removing skills creates no new sets and does not change $a$.
+\end{proof}
+
+\paragraph{What it means.} It seems reasonable that if a library is updated each week for a year, its 5\% error should be divided among the 52 updates. It doesn't have to be. All the accepted updates share \emph{one} risk limit and \emph{one} error allowance. For many small harms to add up to a large one, each has to get past its own test, and the chances of getting past multiply. Rejections are different. Someone who is not allowed in initially will eventually get in if they keep trying. A test that passes a bad skill 5\% of the time will pass one with probability 64\% within 20 tries. Each additional rejection allowed increases the cost the same as allowing one more harm in an ordinary test.
+
+\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}ccrrr@{}}\toprule
+Rejections & & Whole library & One change & One change\\
+allowed, $r$ & $\Lambda_r$ & $t=2$ & $t=2$ & $t=3$\\\midrule
+0 & 3.00 & 1561 & 313 & 1700\\
+1 & 4.74 & 2472 & 495 & 2692\\
+2 & 6.30 & 3281 & 657 & 3573\\
+5 & 10.51 & 5478 & 1096 & 5965\\
+10 & 16.96 & 8839 & 1768 & 9624\\\bottomrule
+\end{tabular}
+\caption{Number of runs the gate requires for a library of 100 skills, in bundles of 20, with $\eps=\delta=5\%$ and $m=0$. ``One change'' replaces one skill with a new version, regardless of how many changes have been made previously. The first entry is one greater than in \eqref{eq:N}, since the gate uses the slightly simpler rule $N\ge\Lambda_r/(\eps p)$.}\label{tab:gate}
+\end{table}
+
+\paragraph{How much is saved.} When a library contains $n$ skills after $g$ has been added, $p_{\rm new}/p(n,K,t,m)=n/K$ exactly, no matter what $t$ and $m$ are. Therefore, testing one change costs $K/n$ of testing the entire library with the same rule. For bundles of 20 out of 100, this is 1/5 of the cost. For bundles of 20 out of 1000, it is 1/50 (Figure~\ref{fig:main}b). If the bundles hold most of the library, not much is saved.
+
+Is the gate wasteful? Its error can come as close to $\delta$ as you like. If each proposal adds a tiny new harm of its own, and rejected proposals are replaced with others of the same type, the number of rejections before the total harm reaches $\eps$ is approximately Poisson with mean $\Lambda_r$. In exact calculations with 5000 small steps, the error was 4.99\% for $r=2$ and 4.98\% for $r=5$.
+
+\section{What can't be determined by testing}\label{sec:limits}
+
+\begin{proposition}[Small tests say nothing about larger combinations]\label{prop:single}
+Suppose every test loads fewer than $t$ skills. Then there are two libraries that satisfy Assumption~\ref{as:small} and give the same results in every test, but in one no set ever causes harm and in the other some set always does. In particular, tests of single skills say nothing about pairs.
+\end{proposition}
+\begin{proof}
+In the second library, harm occurs exactly when $t$ given skills are all loaded.
+\end{proof}
+
+The tests in question can't determine $t$, so they can't establish safety without an assumption about it.
+
+\begin{proposition}[The size of causes can't be certified]\label{prop:t}
+Take any procedure that learns only whether harm occurred on each run, uses at most $N$ runs with bundles of sizes in $\mathcal K$, and declares safety with probability at least $1-\beta$ when nothing is harmful. For every $t'$ there is a library in which some set of $t'$ skills \emph{always} causes harm, and the procedure declares safety with probability at least $1-\beta-N\max_{K\in\mathcal K}p(n,K,t',0)$.
+\end{proposition}
+\begin{proof}
+Let harm occur exactly when all of a set $T'$ of $t'$ skills are loaded. If no bundle contains $T'$, the procedure acts as in the harmless library. For a random $T'$, the expected number of the harmless library's bundles that contain it is at most $N\max_Kp(n,K,t',0)$. So some $T'$ is contained in any of them with at most this probability.
+\end{proof}
+
+With bundles chosen at random, the exact probability that no bundle contains $T'$ is $(1-p)^N$. With 1560 bundles of 20 skills each, drawn from a library of 100 skills, a set of 5 skills which \emph{always} causes harm would go undetected 73\% of the time, and a set of 6 would go undetected 95\% of the time. A set of 3 would be detected nearly 100\% of the time, but only because we assumed it always causes harm.
+
+\paragraph{Risk versus cause size.} The same evidence can be used to assess the risk for various values of $t$, and we suggest always presenting it in this manner. For 1560 harm-free runs with $n=100$, $K=20$ and $\eta=0$, and with $m=0$ except as noted, the following limits are obtained:
+\begin{center}\small
+\begin{tabular}{@{}lc@{}}\toprule
+Harm needs at most & Limit for every set\\\midrule
+1 skill & 1.0\%\\
+2 skills & 5.0\%\\
+2, and 1 can prevent it & 6.1\%\\
+3 skills & 27\%\\
+4 skills & no limit\\\bottomrule
+\end{tabular}
+\end{center}
+All of these limits rest on the one event that $U_\delta$ is valid. They therefore hold together with 95\% confidence, each under its own assumption.
+
+\paragraph{What is $t$?} We don't know for real skills. Software failures have been traced to only a few conditions \cite{kuhn}, and the averages for compiler crashes given earlier \cite{suppress} suggest $t$ is approximately 3 and $m$ is 2. Since those features only affected the likelihood that a crash would occur, this comparison is loose. The worked examples of harmful combinations of skills in \cite{cosa} each involve 3 skills, so $t=2$ is probably too small. Using $t=3$ and $m=2$ would require 12{,}521 runs for our library. An attacker may create skills designed to operate only in large combinations. In that case, there is no safe value to use for $t$, and the results here should not be used as a defense.
+
+It may be possible to show, by testing, that a chosen value of $t$ is too small. Suppose causes also force harm in sets of skills smaller than a bundle, down to $T$ itself. If $t=2$ were true, each job that is harmful with $S$ would be harmful with some set of at most two skills from $S$. Then $h(S)$ would be at most $\eta$ plus the sum of $h(T)$ over all subsets $T$ of $S$ with 2 or fewer elements, whether or not some skills can prevent harm. Therefore, a set with risk clearly greater than this sum is evidence against $t=2$ with the chosen $\eta$. The converse is not true, by Proposition~\ref{prop:t}.
+
+\paragraph{Other considerations.} (i) \emph{Full context.} An agent may do worse simply by having too many skills loaded. This increase in risk should not be attributed to any particular skills and should be included in $\eta$. Alternatively, some upper limit should be placed on the number of skills loaded, with bundles tested at that limit. (ii) \emph{Different jobs.} If real jobs differ from the jobs used in testing by at most $\tau$ in total variation, increase all the limits by $\tau$. (iii) \emph{Rare harm is expensive to rule out.} The cost increases as $1/\eps$. To reduce the limit to 0.1\% would require about 50 times as many runs as a 5\% limit. (iv) \emph{Undetected harm.} If the monitor may fail to detect some harms, \eqref{eq:detect} should be used to establish a limit. This requires a lower limit $d$ on the probability that the monitor will detect a harm, regardless of what has occurred on previous runs. Without one, a limit on detected harm would require the assumptions to hold for detected harm. (v) \emph{The limit is per job.} Each limit applies to an individual job. Over many jobs, the expected number of harms adds up. (vi) \emph{The worst set.} The most hazardous set determines the limit. Most sets will be much less dangerous than that.
+
+\section{Getting started}
+
+\begin{enumerate}
+\item \textbf{Define what constitutes harm}, and ensure it is recorded when it occurs. If the monitor may fail to detect harm, determine a lower limit $d$ on the probability that it records one, for every job and bundle to be tested and regardless of what happened on earlier runs. For a fixed library, use \eqref{eq:detect}. For the gate, divide the required numbers of runs by $d$ before rounding up. Check that the monitor is functioning correctly during the tests.
+\item \textbf{Set hard limits in code.} In particular, don't allow more than a certain number of skills to be loaded, and check permissions outside the model.
+\item \textbf{Name each skill version by its content.} Changing anything in a skill creates a new skill. Changing the model, or a tool used by multiple skills, is not a change to one skill (step~\ref{step:gate}).
+\item \textbf{Choose $t$, $m$, $\eps$, $\delta$ and $r$ before testing}, and write down your reasons for $t$ and $m$.
+\item \textbf{Test random bundles.} First decide for which bundle sizes the small-cause assumption is justified. Of those that fit in the context, use the size with the largest $p$, as given by Proposition~\ref{prop:K}. Draw a new bundle and a new job for every run.
+\item \textbf{Publish limits for more than one value of $t$}, not only the one chosen.
+\item \textbf{Explain how skills are selected.} The limit applies to a set determined in advance, a set based on the test results, and a selector, that is, a rule which looks at the job to determine the set, if it satisfies condition (a) or (b) of Section~\ref{sec:model}. For a changing library, the condition of Theorem~\ref{thm:gate} is needed: one event of probability at most $\eta$ containing all the exceptions, the same for every accepted library. The limit doesn't extend to skills loaded partway through a job, or to jobs of a type that wasn't in the tests. Limits obtained by testing fixed sets one at a time don't cover a rule which looks at the job.
+\item \textbf{Show the agent only what is currently loaded}, so that installing a skill doesn't affect anything until it is loaded (Assumption~\ref{as:frozen}).
+\item\label{step:gate} \textbf{Send each new or updated skill through the gate.} Keep count of the rejections. Don't quietly resubmit a skill that fails the test. If a change can alter outcomes for unchanged loaded skill sets, start a new gate rather than treating it as a single-skill update. Changing the model or a shared tool would be such a change, since the evidence previously collected is no longer valid (Assumption~\ref{as:frozen}).
+\item \textbf{When harm is observed, look for the cause.} Remove skills from the bundle one at a time and repeat the test several times, since harm occurs at random. These runs are for repair and aren't used to establish the limit. They identify \emph{possible} causes of the harm. This does not in itself prove or disprove the chosen $t$. Three skills that together cause harm may sit beside two that also cause harm, and if a skill can prevent harm, removing skills one at a time may miss a smaller cause.
+\end{enumerate}
+
+\section{Checks}\label{sec:checks}
+
+No LLM was run as the agent in these checks. The checks are on the mathematics, using made-up skills with known rates of causing harm.
+
+\paragraph{Exact calculation.} We created 1500 random libraries of 8 skills, with 6 types of job having random causes, and found the risk of each of the 256 sets of skills. With exact arithmetic, the risk of no set was greater than $\mu/p$, and some were equal to $\mu/p$. In 600 more libraries we added jobs that don't satisfy the assumption, and the risk of no set was above $\mu/p+\eta$. Using linear programming over all possible mixtures of bundles, we were able to show for 7 small examples that no plan has a probability greater than $p^\star$ of catching its least likely cause. In each of the libraries, we also found the fraction of jobs on which any set of skills was harmful, and it was never greater than $\mu/p$. For Lemma~\ref{lem:charge}, we looked at the possible patterns of harmful bundles in short sequences of libraries, both with and without skills that prevent harm. The lemma held in all 69{,}934 patterns that satisfy the assumption and are harmful at the end of the sequence. The example in Section~\ref{sec:grow} was verified by listing all its small causes. Lemma~\ref{lem:poisson} was found to hold on a fine grid for $r$ from 0 to 11.
+
+\paragraph{What common habits approve.} Table~\ref{tab:sim} shows a library of 40 skills, tested in bundles of 10, with one unsafe combination just over the limit. Testing each skill individually always approves the library. Testing bundles to look for harmful pairs works as intended if 2 skills are required to cause the harm, and fails when its assumption is wrong. If another skill can prevent the harm, the error exceeds 5\%. If 3 skills are required to cause the harm, the unsafe library is approved half the time.
+
+\begin{table*}[t]\centering\small
+\begin{tabular}{@{}lrccc@{}}\toprule
+ & & \multicolumn{3}{c}{Unsafe library approved, when harm needs}\\
+Test, passed if no harm is seen & Runs & a pair & a pair, one can prevent it & three skills\\\midrule
+Each skill alone & 2360 & 100\% & 100\% & 100\%\\
+Bundles, $t=2$, $m=0$ & 1038 & 3.7\% & \textbf{7.4\%} & \textbf{50.0\%}\\
+Bundles, $t=2$, $m=1$ & 1314 & 1.5\% & 3.7\% & \textbf{41.6\%}\\
+Bundles, $t=3$, $m=0$ & 4932 & 0.0\% & 0.0\% & 3.7\%\\\bottomrule
+\end{tabular}
+\caption{Exact probability of incorrectly approving a library of 40 skills, in which one combination causes harm on 5.5\% of jobs, using a 5\% limit. Entries in bold exceed the 5\% allowable error, since the assumption made in doing the test is invalid. Each bundle test was also simulated 20{,}000 times, and the results agreed. The $t=3$, $m=0$ test stays below 5\% in the middle column only because it is so much larger. In general, it makes no promise when a skill can prevent the harm.}\label{tab:sim}
+\end{table*}
+
+\paragraph{Many harms at once.} For 600 random libraries of 12 skills with up to 8 harmful causes, the limit determined from 600 bundle runs was compared to the risk of all 4096 sets. It was exceeded by some set in 7 libraries (1.2\%). This is within the 5\% allowed. The median limit was 2.6 times the greatest actual risk. Therefore, this method is conservative.
+
+\paragraph{An attack on the gate.} An attacker creates skills, each of which causes a small additional harm, submits them one at a time to be added to the library, and tries again when rejected. Using actual bundles, 20{,}000 histories were simulated. A library exceeding the limit was accepted 4.9\% of the time with $r=0$ and one step, 4.8\% with $r=0$ and ten steps, 0.5\% with $r=2$ and one step, and 3.4\% with $r=2$ and ten steps.
+
+\section{Conclusion}
+
+In the end, a hospital can't test all combinations of drugs, but it shouldn't stop at testing one drug at a time. The same is true of an agent's skills. Testing random bundles of skills imposes an upper limit on the risk of any set of skills an agent may load. If the skills in the library are harmless, the cost is almost as low as it can be for any method that learns only whether harm occurred and always certifies a harmless library. Changing one skill in a library requires testing only the bundles containing that skill. All of this assumes that harm has small causes, and that the agent can observe only the skills that are loaded. The next step is to determine how many skills are typically needed to cause harm in real libraries.
+
+\section*{Code and data}
+The code to do the exact checks and produce the numbers in this paper is in \texttt{check\_paper.py}. Simulations were done with \texttt{simulate\_skills.py}, and \texttt{make\_figure.py} was used to create the figure. No real data were used. The code and results are in a public repository, at the version used for this paper: \href{https://github.com/biggraph-ai/testing-skill-libraries/tree/401ba950281c4e773a9c8ddb0ed5a25402a12864}{github.com/biggraph-ai/testing-skill-libraries, commit 401ba95}.
+
+\section*{Use of AI assistance}
+I used AI to assist with this work, and describe those uses here. From a list of research directions created with AI's help, I chose the general area to pursue, certified composition of skills. During the literature search, the AI system suggested the specific question of certifying every set of skills in a shared context, and I selected it. Throughout this project, I used an AI system (Claude, from Anthropic) to assist with many tasks, including searching the literature, deriving and proving results, writing and debugging code, running simulations, and writing and editing drafts of this paper. Based on review comments I supplied, the AI system made corrections to some of the statements and proofs. I have personally examined and verified the proofs, code, references, and final claims in this paper. I take full responsibility for the accuracy, originality, and integrity of this submission.
+
+\begin{thebibliography}{99}\small\setlength{\itemsep}{1pt}
+\bibitem{collide} S.~Wang, P.~Qian, Y.~Chen, et al. When safe skills collide: Measuring compositional risk in agent skill ecosystems. \href{https://arxiv.org/abs/2606.00448}{arXiv:2606.00448}, 2026.
+\bibitem{cosa} Y.~Zheng, T.~Li, S.~Xu, et al. CoSA: The conflict of skills attack in real-world LLM agent ecosystems. \href{https://arxiv.org/abs/2610.35082}{arXiv:2610.35082}, 2026.
+\bibitem{skillfuzz} J.~Hu, Y.~Dong, Y.~Sun and X.~Huang. SkillFuzz: Fuzzing skill composition for implicit intents discovery in open skill marketplaces. \href{https://arxiv.org/abs/2607.02345}{arXiv:2607.02345}, 2026.
+\bibitem{benignharm} Y.~Xie, J.~Du, Y.~Cheng, et al. Benign in isolation, harmful in composition: Security risks in agent skill ecosystems. \href{https://arxiv.org/abs/2606.15242}{arXiv:2606.15242}, 2026.
+\bibitem{benignmis} X.~Zhang, Y.~Zheng, K.~Zhou, et al. Can benign skills induce misaligned behavior in LLM agents? \href{https://arxiv.org/abs/2611.04299}{arXiv:2611.04299}, 2026.
+\bibitem{teams} N.~Keetha. You don't have to test every team: Reusable safety evidence for changing teams of AI agents. Preprint, \href{https://www.alphaxiv.org/abs/2612.reusable-safety-evidence-agent-teams}{alphaXiv}, 2026.
+\bibitem{toomany} C.~Yan, Z.~Xu, Y.~Li, et al. One skill too many: How co-installed skills conflict in coding agents. \href{https://arxiv.org/abs/2610.11647}{arXiv:2610.11647}, 2026.
+\bibitem{spera} C.~Spera. Safety is non-compositional: A formal framework for capability-based AI systems. \href{https://arxiv.org/abs/2603.15973}{arXiv:2603.15973}, 2026.
+\bibitem{admission} S.~P. Chettupalli and N.~C. Dingari. Certifying that an agent skill helps: Anytime-valid, resubmission-proof and verifiable admission for skill registries. \href{https://arxiv.org/abs/2611.40028}{arXiv:2611.40028}, 2026.
+\bibitem{fortify} V.~P. Bhardwaj. Formal analysis and supply chain security for agentic AI skills. \href{https://arxiv.org/abs/2603.00195}{arXiv:2603.00195}, 2026.
+\bibitem{tame} J.~Hamm and Y.~Zhang. TAME: A unified acceptance model for self-improvement loops with statistical guarantees. \href{https://arxiv.org/abs/2611.40416}{arXiv:2611.40416}, 2026.
+\bibitem{cleansheet} R.~Yanambaka~Venkata, D.~McBride, T.~Sequeira and M.~Al~Amin. Clean sheets and checkpoints: Evidence complexity for certifying sequential agent risk. \href{https://arxiv.org/abs/2610.39124}{arXiv:2610.39124}, 2026.
+\bibitem{kuhn} D.~R. Kuhn, D.~R. Wallace and A.~M. Gallo. Software fault interactions and implications for software testing. \emph{IEEE Transactions on Software Engineering}, 2004. \href{https://doi.org/10.1109/TSE.2004.24}{doi:10.1109/TSE.2004.24}.
+\bibitem{arcuri} A.~Arcuri and L.~Briand. Formal analysis of the probability of interaction fault detection using random testing. \emph{IEEE Transactions on Software Engineering}, 2012. \href{https://doi.org/10.1109/TSE.2011.85}{doi:10.1109/TSE.2011.85}.
+\bibitem{swarm} A.~Groce, C.~Zhang, E.~Eide, Y.~Chen and J.~Regehr. Swarm testing. In \emph{ISSTA}, 2012. \href{https://doi.org/10.1145/2338965.2336763}{doi:10.1145/2338965.2336763}.
+\bibitem{suppress} A.~Groce, C.~Zhang, M.~A. Alipour, E.~Eide, Y.~Chen and J.~Regehr. Help, help, I'm being suppressed! The significance of suppressors in software testing. In \emph{ISSRE}, 2013. \href{https://doi.org/10.1109/ISSRE.2013.6698892}{doi:10.1109/ISSRE.2013.6698892}.
+\bibitem{masking} C.~Yilmaz, E.~Dumlu, M.~B. Cohen and A.~Porter. Reducing masking effects in combinatorial interaction testing: A feedback driven adaptive approach. \emph{IEEE Transactions on Software Engineering}, 2014. \href{https://doi.org/10.1109/TSE.2013.53}{doi:10.1109/TSE.2013.53}.
+\bibitem{arrays} C.~J. Colbourn and D.~W. McClary. Locating and detecting arrays for interaction faults. \emph{Journal of Combinatorial Optimization}, 2007. \href{https://doi.org/10.1007/s10878-007-9082-4}{doi:10.1007/s10878-007-9082-4}.
+\bibitem{debonis} A.~De~Bonis and U.~Vaccaro. Improved algorithms for group testing with inhibitors. \emph{Information Processing Letters}, 1998. \href{https://doi.org/10.1016/S0020-0190(98)00088-X}{doi:10.1016/S0020-0190(98)00088-X}.
+\bibitem{hwang} F.~K. Hwang and Y.~C. Liu. Error-tolerant pooling designs with inhibitors. \emph{Journal of Computational Biology}, 2003. \href{https://doi.org/10.1089/106652703321825982}{doi:10.1089/106652703321825982}.
+\bibitem{ganesan} A.~Ganesan, J.~Ebrahimi, S.~Jaggi and V.~Saligrama. Non-adaptive group testing with inhibitors. \href{https://arxiv.org/abs/1410.8440}{arXiv:1410.8440}, 2014.
+\bibitem{clopper} C.~J. Clopper and E.~S. Pearson. The use of confidence or fiducial limits illustrated in the case of the binomial. \emph{Biometrika}, 1934. \href{https://doi.org/10.1093/biomet/26.4.404}{doi:10.1093/biomet/26.4.404}.
+\bibitem{miller} K.~W. Miller, L.~J. Morell, R.~E. Noonan, et al. Estimating the probability of failure when testing reveals no failures. \emph{IEEE Transactions on Software Engineering}, 1992. \href{https://doi.org/10.1109/32.120314}{doi:10.1109/32.120314}.
+\bibitem{howard} S.~R. Howard, A.~Ramdas, J.~McAuliffe and J.~Sekhon. Time-uniform, nonparametric, nonasymptotic confidence sequences. \emph{Annals of Statistics}, 2021. \href{https://doi.org/10.1214/20-AOS1991}{doi:10.1214/20-AOS1991}.
+\bibitem{ville} J.~Ville. \emph{\'Etude critique de la notion de collectif}. Gauthier-Villars, 1939.
+\end{thebibliography}
+\end{document}
