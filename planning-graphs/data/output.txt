@@ -1,0 +1,13 @@
+[ok] 1 climb: kappa=0.9, eps=0.05: 91 needed, 100 enough; kappa=0.8, eps=0.05: 46 needed, 50 enough; kappa=0.5, eps=0.1: 9 needed, 10 enough; kappa=0.95, eps=0.04: 231 needed, 250 enough
+[ok] 2 grid map: eps=0.05: worst error 0.0350; eps=0.05: worst error 0.0500; eps=0.1: worst error 0.0900
+[ok] 3 adversary: 400 of 400 maps with 2 to 90 nodes forced above eps=0.05
+[ok] 4 corners: largest gap below eta in all 6 cases
+[ok] 5 replanning: kappa=0.95, H=10: 216 nodes, error 0.0200, covered share 1.00; kappa=0.95, H=40: 439 nodes, error 0.0200, covered share 1.00; kappa=0.99, H=60: 1146 nodes, error 0.0200, covered share 1.00
+[ok] 6 few actions: smallest gap equals (1-kappa)*kappa^(n-1) for n=1..10
+[ok] 8 counting: n=100, d=1: count error 1.694 <= 33.333; n=100, d=2: count error 1.231 <= 8.333; n=40, d=1: count error 0.306 <= 13.333; n=10, d=1: count error 0.824 <= 3.333
+[ok] 9 finite actions: r=0.05: shift at most 0.05; r=0.01: shift at most 0.00951; r=0.1: shift at most 0.1
+[ok] 10 gate: 0 wrong answers in 838,800; labels recovered from the answers
+[ok] 11 replanning cases: slow models need no more than a coarse grid in 3 settings; worst-case bounds stay a bounded factor apart up to H=100,000
+[ok] 12 rotation: eps=0.1: every graph with up to 1000 nodes fails within 169,455 steps of its cycle; eps=0.3: every graph with up to 1000 nodes fails within 515,317 steps of its cycle; eps=0.9: every graph with up to 1000 nodes fails within 1,891,813 steps of its cycle
+[ok] 13 search: 1600 goals, a plan found for 1214: 0 plans end more than 2 eps away, 0 reachable goals missed
+ALL CHECKS PASSED
