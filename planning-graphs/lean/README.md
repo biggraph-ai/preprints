@@ -2,6 +2,8 @@
 
 Machine-checked proofs of the main results of "How Big Must a Planning Graph Be?", in [Lean 4](https://lean-lang.org) with its mathematics library [Mathlib](https://github.com/leanprover-community/mathlib4) (both version 4.37.1). Lean accepts a theorem only if every step of its proof is correct.
 
+What Lean has checked are the proofs in this folder, not the text of the paper. From the draft of 25 December 2026 as revised after review, the paper's proofs of Theorems 3 and 7(b) and Proposition 14 follow the ones here. Earlier copies of that draft used volumes, integrals and a density argument instead.
+
 Lean cannot tell whether a theorem says what the paper says. That is for a reader to check, and the table below is for that purpose. It is enough to read the definitions in `Basic.lean` and the statements of the listed theorems, not their proofs.
 
 ## What is covered
@@ -12,11 +14,11 @@ Numbers refer to the draft of 25 December 2026.
 |---|---|---|---|
 | Definitions 1 and 6 | `Graph`, `Faithful`, `ReplanFaithful` | `Basic.lean` | Distances are written coordinate by coordinate (`Within`) |
 | Theorem 2 | `upper_bound` | `Upper.lean` | Full statement |
-| Theorem 3 | `lower_bound` | `Lower.lean` | Full statement. Counts lattice points where the paper compares volumes |
+| Theorem 3 | `lower_bound` | `Lower.lean` | Full statement |
 | Proposition 4 | `one_dim_lower_bound` | `OneDim.lean` | Full statement |
 | Proposition 5 | `finite_actions`, `lower_bound_restricted` | `Actions.lean` | For Theorem 3. The version for Proposition 4 is not written out |
 | Theorem 7(a) | `replan_upper_bound`, `replan_sum`, `replan_sum_one` | `Upper.lean` | Full statement, for `κ < 1` and `κ = 1` |
-| Theorem 7(b) | `replan_lower_bound` | `Lower.lean` | Full statement. Counts lattice points where the paper integrates |
+| Theorem 7(b) | `replan_lower_bound` | `Lower.lean` | Full statement |
 | Remark 9 | `replan_lower_bound_restricted` | `Actions.lean` | Full statement |
 | Remark 10, first paragraph | `slow_model` | `OneDim.lean` | Full statement |
 | Proposition 11 | `counting_planning`, `counting_replanning` | `Counting.lean` | **Assumes Wang's lower bound**, which appears as the hypothesis `WangBound` |
@@ -49,4 +51,4 @@ To have the finished proofs checked again by a separate run of Lean's kernel:
 
 ## Status
 
-The Lean code was written with Claude (Anthropic). Lean has checked the proofs. No independent expert has yet compared the statements with the paper.
+The Lean code was written with Claude (Anthropic). Lean has checked the proofs in this folder. No independent expert has yet compared the statements with the paper.

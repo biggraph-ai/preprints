@@ -4,8 +4,7 @@ import PlanningGraphs.Basic
 # The lower bounds (Theorems 3 and 7(b))
 
 Both proofs follow the paper. A box `[l v, b v]` encloses the true states behind node `v`.
-The volume arguments of the paper are replaced by counting points of a lattice with spacing `η`,
-which gives the same bounds.
+Points of a lattice with spacing `η` are then counted against the nodes.
 -/
 
 namespace PlanningGraphs
