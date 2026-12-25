@@ -1,0 +1,7 @@
+action,pairs,pairs_stretched,pairs_shortened
+start1,4000,0,4000
+start2,4000,0,4000
+add1,4000,0,4000
+add2,4000,0,4000
+load,4000,0,4000
+rotate_reset,4000,0,4000
