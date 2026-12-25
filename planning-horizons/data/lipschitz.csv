@@ -1,0 +1,13 @@
+action,pairs,largest_ratio,violations_all_actions
+start1,4000,0.999493,0
+start2,4000,0.999493,0
+add1,4000,0.999500,0
+add2,4000,0.999498,0
+load,4000,0.997847,0
+rotate,4000,1.000000,0
+continuous,4000,1.000000,0
+start1 (1-norm),4000,0.929293,0
+start2 (1-norm),4000,0.929293,0
+add1 (1-norm),4000,0.941964,0
+add2 (1-norm),4000,0.936116,0
+collect (1-norm),4000,1.000000,0

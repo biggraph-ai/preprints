@@ -1,0 +1,3 @@
+version,rounds,actions,final_a
+1-norm (exact),192,576,0.75
+Euclidean (floating point),252414,1139396796,0.7500005662050464
