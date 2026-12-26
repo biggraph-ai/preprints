@@ -303,18 +303,17 @@ for k, H, e in [(F(9999, 10000), 500, F(1, 10)), (F(999, 1000), 50, F(1, 10)), (
         for a in (0, 1):                        # the extreme plans; the distance is monotone in t
             worst = max(worst, abs(x - q), abs(k ** H * x + (1 - k ** H) * a - q))
     ok &= worst <= e
-    rows.append(["slow model", 1, float(k), H, float(e), m, "", round(float(worst), 6)])
-for d in (1, 2, 3, 4):                          # fine tolerance: the bounds stay a fixed factor apart
-    e, ratios = 1 / (40 * d), []
+    rows.append(["slow model", 1, float(k), H, float(e), m, "", round(float(worst), 6), ""])
+for d in (1, 2, 3, 4):                          # fine tolerance: the ratio of the bounds does not grow with H
+    e = 1 / (40 * d)
     for H in (2, 5, 10, 100, 1000, 10 ** 4, 10 ** 5):
         k = 1 - 1 / H
         low = .5 * (k * (1 - k ** H - 4 * d * e) / (4 * d * e * (1 - k))) ** d
         high = math.ceil((H + 1) / (2 * e)) ** d
-        ratios.append(high / low)
-        rows.append(["worst case", d, k, H, e, f"{high:.4g}", f"{low:.4g}", ""])
-    ok &= max(ratios[2:]) <= 1.5 ** d * ratios[-1]
-save("replanning_cases.csv", ["case", "d", "kappa", "H", "eps", "nodes_enough", "nodes_needed", "worst_error"], rows)
-report("11 replanning cases", ok, "slow models need no more than a coarse grid in 3 settings; worst-case bounds stay a bounded factor apart up to H=100,000")
+        ok &= high / low <= 2 * (12 * d) ** d  # for every H tested
+        rows.append(["worst case", d, k, H, e, f"{high:.4g}", f"{low:.4g}", "", f"{high / low:.4g}"])
+save("replanning_cases.csv", ["case", "d", "kappa", "H", "eps", "nodes_enough", "nodes_needed", "worst_error", "ratio"], rows)
+report("11 replanning cases", ok, "slow models need no more than a coarse grid in 3 settings; the worst-case bounds differ by at most a factor 2(12d)^d for every H tested, from 2 to 100,000")
 
 # 12. Without contraction: a rotation revisits a node, but the state there drifts away.
 rows, ok = [], True
